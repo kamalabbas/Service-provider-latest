@@ -1,3 +1,4 @@
+import { ReviewCard } from "@/components/review/ReviewCard";
 import { ThemedText } from "@/components/ThemedText";
 import { AcceptPanel, CompletePanel, CompletionCodePanel, RatingPanel, ReasonModal, WorkerPanel } from "@/components/inspection/InspectionPanels";
 import { ListRow, ListSection } from "@/components/ui/ListSection";
@@ -15,6 +16,7 @@ import { STATUS_LABELS, inspectionActions, inspectionRole, lateCancelNote } from
 import { REFUND_STATUS_LABELS, formatMinor } from "@/utility/paymentRules";
 import { canIssueQuoteFor } from "@/utility/quoteRules";
 import { referenceLabel } from "@/utility/referenceOptions";
+import { toReviews } from "@/utility/reviewRules";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -39,12 +41,13 @@ export default function InspectionScreen() {
   const done = (message: string) => ({ onSuccess: () => showToast(message, "success") });
   const address = inspection.visitAddress;
   const worker = inspection.assignedEmployee;
+  const review = toReviews([inspection])[0];
 
   return (
     <Screen hasHeader title={inspection.serviceTitle} subtitle={`${STATUS_LABELS[inspection.status] ?? inspection.status}${inspection.isHidden ? " · hidden from your list" : ""}`}>
       {allowed.accept ? <AcceptPanel inspection={inspection} mutation={actions.accept} /> : null}
-      {allowed.issueCode ? <CompletionCodePanel mutation={actions.issueCode} /> : null}
-      {allowed.complete ? <CompletePanel mutation={actions.complete} /> : null}
+      {allowed.issueCode ? <CompletionCodePanel inspectionId={inspection.id} mutation={actions.issueCode} /> : null}
+      {allowed.complete ? <CompletePanel inspectionId={inspection.id} mutation={actions.complete} /> : null}
       {allowed.assignWorker ? <WorkerPanel key={worker?.id ?? "none"} inspection={inspection} mutation={actions.assignWorker} /> : null}
       {allowed.rate ? <RatingPanel mutation={actions.rate} /> : null}
 
@@ -92,10 +95,11 @@ export default function InspectionScreen() {
         <ListRow icon="construct-outline" title="Occupation" subtitle={inspection.occupationName} />
       </ListSection>
 
-      {inspection.ratingScore ? (
-        <ListSection title="Rating">
-          <ListRow icon="star" title={`${inspection.ratingScore} out of 5`} subtitle={inspection.ratingNote ?? undefined} />
-        </ListSection>
+      {review ? (
+        <>
+          <ThemedText type="footnote" tone="muted" style={styles.reviewTitle}>{role === "requester" ? "YOUR REVIEW" : "CUSTOMER REVIEW"}</ThemedText>
+          <ReviewCard review={role === "requester" ? { ...review, reviewer: "You" } : review} showService={false} />
+        </>
       ) : null}
 
       {inspection.history.length ? (
@@ -166,4 +170,5 @@ export default function InspectionScreen() {
 const styles = StyleSheet.create({
   actions: { gap: Spacing.md, marginBottom: Spacing.lg },
   notice: { marginBottom: Spacing.lg },
+  reviewTitle: { marginBottom: Spacing.sm, marginLeft: Spacing.lg },
 });

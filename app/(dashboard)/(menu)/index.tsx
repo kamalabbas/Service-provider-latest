@@ -9,7 +9,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useDeactivateMyAccount, useMyMember } from "@/hooks/useMembership";
 import { useMyProfile } from "@/hooks/useProfile";
 import { useToastStore } from "@/stores/toastStore";
-import { canDeactivateOwnAccount, canViewPriceCatalogue, canUseMembershipCards, canUseMyPrices, canViewAnnouncements, canViewClients, canViewMyClients, canViewEmployees, canViewOwnBusiness, canViewOwnProfile, canViewPayments, canViewOwnServices, canViewSupport } from "@/utility/access";
+import { canDeactivateOwnAccount, canViewPriceCatalogue, canUseMembershipCards, canUseMyPrices, canViewAnnouncements, canViewClients, canViewMyClients, canViewEmployees, canViewInspections, canViewOwnBusiness, canViewOwnProfile, canViewPayments, canViewOwnServices, canViewSupport } from "@/utility/access";
 import { useThemeColor } from "@/hooks/useThemeColor";
 import { useAuthStore } from "@/stores/authStore";
 import { ThemePreference, useThemeStore } from "@/stores/theme";
@@ -111,6 +111,14 @@ export default function MenuScreen() {
               title="My services"
               subtitle="Required to appear in customer search"
               onPress={() => router.push("/(dashboard)/(menu)/my-services")}
+            />
+          ) : null}
+          {canViewOwnServices(user, member?.userTypeCode) && canViewInspections(user) ? (
+            <ListRow
+              icon="star-outline"
+              title="Reviews"
+              subtitle="Ratings and comments from your customers"
+              onPress={() => router.push("/(dashboard)/(menu)/reviews")}
             />
           ) : null}
           {canViewEmployees(user, member?.userTypeCode) ? (

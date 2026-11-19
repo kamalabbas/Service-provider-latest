@@ -93,7 +93,22 @@ export const isFutureAppointment = (value: Date | null | undefined, now = Date.n
 export const secondsUntil = (expiresAtUtc: string, now = Date.now()) =>
   Math.max(0, Math.ceil((Date.parse(expiresAtUtc) - now) / 1000));
 
-export const formatCountdown = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+// The completion QR carries the same six-digit code plus the inspection, so a code from another
+// job is caught before it uses up one of the five attempts. It means nothing outside the app.
+const QR_PREFIX = "sp-complete:1:";
+
+export const completionQrValue = (inspectionId: number, code: string) => `${QR_PREFIX}${inspectionId}:${code}`;
+
+export type CompletionQrResult = { code: string } | { error: "not_ours" | "other_inspection" };
+
+export function parseCompletionQr(data: string, inspectionId: number): CompletionQrResult {
+  const match = new RegExp(`^${QR_PREFIX}(\\d+):(\\d{6})$`).exec(data.trim());
+  if (!match) return { error: "not_ours" };
+  if (Number(match[1]) !== inspectionId) return { error: "other_inspection" };
+  return { code: match[2] };
+}
+
+export const formatCountdown = (seconds: number) =>`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 export interface InspectionRequestFormValues {
   streetAddress: string;

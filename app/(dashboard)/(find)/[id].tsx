@@ -1,3 +1,4 @@
+import { StarRating } from "@/components/review/StarRating";
 import { ThemedText } from "@/components/ThemedText";
 import { Avatar } from "@/components/ui/Avatar";
 import { ListRow, ListSection } from "@/components/ui/ListSection";
@@ -47,7 +48,10 @@ export default function DiscoveredServiceScreen() {
           <View style={styles.providerText}>
             <ThemedText type="headline">{service.providerName}</ThemedText>
             <ThemedText type="caption" tone="muted">{service.businessName} · Membership ID {service.providerMembershipId}</ThemedText>
-            <ThemedText type="caption" tone="muted">{ratingText(service.providerAverageRating, service.providerRatingCount)}</ThemedText>
+            <View style={styles.rating}>
+              {service.providerRatingCount > 0 ? <StarRating score={service.providerAverageRating} size={14} /> : null}
+              <ThemedText type="caption" tone="muted">{ratingText(service.providerAverageRating, service.providerRatingCount)}</ThemedText>
+            </View>
           </View>
         </View>
       </ListSection>
@@ -81,6 +85,7 @@ export default function DiscoveredServiceScreen() {
 }
 
 const styles = StyleSheet.create({
+  rating: { flexDirection: "row", alignItems: "center", gap: Spacing.sm },
   cover: { width: "100%", aspectRatio: 4 / 3, borderRadius: Radius.lg, marginBottom: Spacing.xl },
   provider: { flexDirection: "row", alignItems: "center", gap: Spacing.md, padding: Spacing.lg },
   providerText: { flex: 1, gap: Spacing.xxs },

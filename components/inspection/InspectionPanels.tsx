@@ -4,16 +4,24 @@ import { SelectInput } from "@/components/form/SelectInput";
 import { ThemedText } from "@/components/ThemedText";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { PrimaryButton } from "@/components/ui/PrimaryButton";
+import { Colors } from "@/constants/Colors";
 import { Radius, Shadow, Spacing, Typography } from "@/constants/Theme";
 import { useMyEmployees } from "@/hooks/useEmployees";
 import { useThemeColor } from "@/hooks/useThemeColor";
 import { AcceptInspectionRequest, Inspection, InspectionCompletionCode, InspectionResponse, InspectionCompletionCodeResponse, RateInspectionRequest } from "@/interfaces/inspection.interface";
 import { employeeName } from "@/utility/employeeForm";
-import { formatCountdown, isFutureAppointment, matchingEmployees, secondsUntil } from "@/utility/inspectionRules";
+import { completionQrValue, formatCountdown, isFutureAppointment, matchingEmployees, parseCompletionQr, secondsUntil } from "@/utility/inspectionRules";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { UseMutationResult } from "@tanstack/react-query";
 import { PropsWithChildren, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import QRCode from "react-native-qrcode-svg";
+import { QrScannerModal } from "./QrScannerModal";
+
+// The QR is always dark on white: scanners read inverted (dark mode) codes poorly.
+const QR_DARK = Colors.light.text;
+const QR_LIGHT = Colors.light.surface;
+const QR_SIZE = 220;
 
 type Mutation<TVariables> = UseMutationResult<InspectionResponse, Error, TVariables>;
 const NO_WORKER = "";
@@ -84,7 +92,7 @@ export function WorkerPanel({ inspection, mutation }: { inspection: Inspection; 
 }
 
 // Requester, accepted: the six-digit code exists only in this component's state.
-export function CompletionCodePanel({ mutation }: { mutation: UseMutationResult<InspectionCompletionCodeResponse, Error, void> }) {
+export function CompletionCodePanel({ inspectionId, mutation }: { inspectionId: number; mutation: UseMutationResult<InspectionCompletionCodeResponse, Error, void> }) {
   const [code, setCode] = useState<InspectionCompletionCode | null>(null);
   const [seconds, setSeconds] = useState(0);
   const tint = useThemeColor({}, "tint");
@@ -106,10 +114,14 @@ export function CompletionCodePanel({ mutation }: { mutation: UseMutationResult<
   return (
     <Panel title="Completion code">
       <ThemedText type="caption" tone="muted" style={styles.note}>
-        {"When the inspection is done, show this code to the provider. It lasts 10 minutes and works once. Completing isn't a payment confirmation."}
+        {"When the inspection is done, let the provider scan this code, or read them the 6 digits. It lasts 10 minutes and works once. Completing isn't a payment confirmation."}
       </ThemedText>
       {code ? (
         <View style={styles.code}>
+          <View style={styles.qr} accessible accessibilityLabel="Completion QR code">
+            <QRCode value={completionQrValue(inspectionId, code.code)} size={QR_SIZE} color={QR_DARK} backgroundColor={QR_LIGHT} ecl="M" />
+          </View>
+          <ThemedText type="footnote" tone="muted">{"Can't scan? Read out the code:"}</ThemedText>
           <Text style={[styles.codeText, { color: tint }]} accessibilityLabel={`Code ${code.code.split("").join(" ")}`} selectable={false}>{code.code}</Text>
           <ThemedText type="caption" tone="muted">Expires in {formatCountdown(seconds)}</ThemedText>
         </View>
@@ -128,25 +140,70 @@ export function CompletionCodePanel({ mutation }: { mutation: UseMutationResult<
 }
 
 // Provider, accepted: enter the code the customer shows. Wrong attempts count; five exhaust it.
-export function CompletePanel({ mutation }: { mutation: Mutation<string> }) {
+export function CompletePanel({ inspectionId, mutation }: { inspectionId: number; mutation: Mutation<string> }) {
   const [code, setCode] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+
+  const complete = (value: string) => mutation.mutate(value, { onSettled: () => setCode("") });
+
+  // A good scan completes straight away; a wrong QR is refused here, before it costs an attempt.
+  const onScanned = (data: string) => {
+    const result = parseCompletionQr(data, inspectionId);
+    if ("error" in result) {
+      const message = result.error === "other_inspection"
+        ? "This code is for a different inspection. Ask the customer to open this job."
+        : "That isn't a completion code. Ask the customer to tap Show completion code.";
+      setScanError(message);
+      return message;
+    }
+    setScanError(null);
+    setScanning(false);
+    complete(result.code);
+    return null;
+  };
+
   return (
     <Panel title="Complete the inspection">
-      <FormInput
-        label="Customer's completion code"
-        value={code}
-        onChangeText={(text) => setCode(text.replace(/\D/g, "").slice(0, 6))}
-        keyboardType="number-pad"
-        maxLength={6}
-        placeholder="6 digits"
-        helperText="Ask the customer to open the request and show their code. Wrong codes count towards a limit of five."
-      />
+      <ThemedText type="caption" tone="muted" style={styles.note}>
+        {"Ask the customer to open this request and tap Show completion code, then scan it."}
+      </ThemedText>
       <PrimaryButton
-        title={mutation.isPending ? "Completing..." : "Mark as completed"}
-        leftIcon="checkmark-done-outline"
-        onPress={() => mutation.mutate(code, { onSettled: () => setCode("") })}
-        loading={mutation.isPending}
-        disabled={mutation.isPending || code.length !== 6}
+        title={mutation.isPending ? "Completing..." : "Scan QR code"}
+        leftIcon="qr-code-outline"
+        onPress={() => { setScanError(null); setScanning(true); }}
+        loading={mutation.isPending && !typing}
+        disabled={mutation.isPending}
+      />
+      {typing ? (
+        <View style={styles.typed}>
+          <FormInput
+            label="Customer's completion code"
+            value={code}
+            onChangeText={(text) => setCode(text.replace(/\D/g, "").slice(0, 6))}
+            keyboardType="number-pad"
+            maxLength={6}
+            placeholder="6 digits"
+            helperText="The 6 digits under the customer's QR code. Wrong codes count towards a limit of five."
+          />
+          <PrimaryButton
+            title={mutation.isPending ? "Completing..." : "Mark as completed"}
+            variant="secondary"
+            leftIcon="checkmark-done-outline"
+            onPress={() => complete(code)}
+            loading={mutation.isPending}
+            disabled={mutation.isPending || code.length !== 6}
+          />
+        </View>
+      ) : (
+        <PrimaryButton title="Type the code instead" variant="ghost" leftIcon="keypad-outline" onPress={() => setTyping(true)} style={styles.typeLink} />
+      )}
+      <QrScannerModal
+        visible={scanning}
+        onScanned={onScanned}
+        message={scanError}
+        onClose={() => { setScanning(false); setTyping(true); }}
       />
     </Panel>
   );
@@ -212,6 +269,9 @@ const styles = StyleSheet.create({
   panelTitle: { marginBottom: Spacing.md },
   note: { marginBottom: Spacing.md },
   code: { alignItems: "center", gap: Spacing.xs, marginBottom: Spacing.lg },
+  qr: { padding: Spacing.md, borderRadius: Radius.md, backgroundColor: QR_LIGHT, marginBottom: Spacing.sm },
+  typed: { marginTop: Spacing.lg },
+  typeLink: { marginTop: Spacing.sm },
   codeText: { ...Typography.display, letterSpacing: 8, fontVariant: ["tabular-nums"] },
   stars: { flexDirection: "row", justifyContent: "center", gap: Spacing.md, marginBottom: Spacing.lg },
 });

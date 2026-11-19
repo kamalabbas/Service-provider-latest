@@ -15,7 +15,7 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSPhotoLibraryUsageDescription": "Service Provider accesses photos when you choose an image.",
-        "NSCameraUsageDescription": "Service Provider uses the camera when you choose to capture a photo."
+        "NSCameraUsageDescription": "Service Provider uses the camera to take photos and to scan inspection completion codes."
       }
     },
     "android": {
@@ -50,6 +50,13 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "Service Provider uses your location to find services near you and to place your business or listing on the map."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Service Provider uses the camera to take photos and to scan inspection completion codes.",
+          "recordAudioAndroid": false
         }
       ]
     ],

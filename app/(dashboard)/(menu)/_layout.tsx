@@ -33,6 +33,7 @@ export default function MenuLayout() {
       <Stack.Screen name="card-request-new" options={{ title: "New card request" }} />
       <Stack.Screen name="cards" options={{ title: "Membership cards" }} />
       <Stack.Screen name="card" options={{ title: "Card" }} />
+      <Stack.Screen name="reviews" options={{ title: "Reviews" }} />
       <Stack.Screen name="clients" options={{ title: "My clients" }} />
       <Stack.Screen name="providers" options={{ title: "My providers" }} />
       <Stack.Screen name="price-guide" options={{ title: "Price guide" }} />
