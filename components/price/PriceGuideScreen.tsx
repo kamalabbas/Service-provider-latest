@@ -2,6 +2,7 @@ import { FormInput } from "@/components/form/FormInput";
 import { SelectInput } from "@/components/form/SelectInput";
 import { ThemedText } from "@/components/ThemedText";
 import { ListRow, ListSection } from "@/components/ui/ListSection";
+import { YearlyPricesNote } from "./YearlyPricesNote";
 import { Loader } from "@/components/ui/loader";
 import { Notice } from "@/components/ui/Notice";
 import { PrimaryButton } from "@/components/ui/PrimaryButton";
@@ -62,6 +63,7 @@ export default function PriceGuideScreen({ itemPath }: { itemPath: "/(dashboard)
 
   return (
     <Screen hasHeader title="Price guide" subtitle="Typical prices for common jobs. A guide only, not a quote; tax isn't specified.">
+      <YearlyPricesNote style={styles.spaced} />
       <FormInput
         placeholder="Search items"
         leftIcon="search-outline"
@@ -92,7 +94,7 @@ export default function PriceGuideScreen({ itemPath }: { itemPath: "/(dashboard)
                 key={item.id}
                 icon="pricetag-outline"
                 title={`${item.name} · ${formatAud(item.price)}`}
-                subtitle={item.occupationName}
+                subtitle={`${item.occupationName} · SKU ${item.code}`}
                 onPress={() => router.push({ pathname: itemPath, params: { id: String(item.id) } })}
               />
             ))}

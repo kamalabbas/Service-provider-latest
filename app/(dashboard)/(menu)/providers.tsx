@@ -14,7 +14,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { StyleSheet, Switch, View } from "react-native";
 
-// Guide 12: "My providers", the customer's view. Not affected by a provider hiding them.
+// Guide 12: "My providers" (shown as "My traders"), the customer's view. Not affected by a provider hiding them.
 export default function ProvidersScreen() {
   const user = useAuthStore((state) => state.user);
   const tint = useThemeColor({}, "tint");
@@ -28,22 +28,22 @@ export default function ProvidersScreen() {
   }, []));
 
   if (!canViewClients(user)) {
-    return <Screen hasHeader><Notice tone="warning" message="You don't have permission to view providers." /></Screen>;
+    return <Screen hasHeader><Notice tone="warning" message="You don't have permission to view your traders." /></Screen>;
   }
 
   const list = providers.data ?? [];
 
   return (
-    <Screen hasHeader title="My providers" subtitle="Businesses that accepted your inspection requests.">
+    <Screen hasHeader title="My traders" subtitle="Tradespeople who accepted your inspection requests.">
       <View style={styles.switchRow}>
         <ThemedText style={styles.switchLabel}>Include deleted businesses</ThemedText>
         <Switch value={includeArchived} onValueChange={setIncludeArchived} trackColor={{ true: tint, false: border }} accessibilityLabel="Include deleted businesses" />
       </View>
 
       {providers.isLoading ? (
-        <Loader visible overlay={false} message="Loading providers…" />
+        <Loader visible overlay={false} message="Loading your traders…" />
       ) : list.length === 0 ? (
-        <Notice message="No providers yet. They appear here once a provider accepts your inspection request." />
+        <Notice message="No traders yet. They appear here once a tradesperson accepts your inspection request." />
       ) : (
         <>
           {list.map((relationship) => (

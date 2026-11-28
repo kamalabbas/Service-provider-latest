@@ -74,13 +74,13 @@ function harness(platform, options = {}) {
 }
 
 for (const platform of ['android', 'ios']) {
-  test(`${platform}: first launch retains light and does not write a default over storage`, async () => {
+  test(`${platform}: first launch follows the system and does not write a default over storage`, async () => {
     const h = harness(platform);
     assert.deepEqual(h.calls, [], 'Module loading must not access storage before initialization');
     const first = h.initializeTheme();
     assert.equal(h.initializeTheme(), first, 'Repeated initialization must share restoration');
     await first;
-    assert.equal(h.store.getState().preference, 'light');
+    assert.equal(h.store.getState().preference, 'system');
     assert.deepEqual(h.calls, [['read', 'theme-preference']]);
     assert.deepEqual(h.warnings, []);
   });
@@ -107,21 +107,21 @@ for (const platform of ['android', 'ios']) {
       const h = harness(platform, { values: new Map([['theme-preference', payload]]) });
       await h.initializeTheme();
       const validDark = payload.includes('setPreference');
-      assert.equal(h.store.getState().preference, validDark ? 'dark' : 'light');
+      assert.equal(h.store.getState().preference, validDark ? 'dark' : 'system');
       assert.equal(typeof h.store.getState().setPreference, 'function');
       assert.equal(h.values.get('theme-preference'), payload, 'Restoration must not write fallback state');
-      h.store.getState().setPreference('system');
+      h.store.getState().setPreference('light');
       await tick();
       const restarted = harness(platform, { values: h.values });
       await restarted.initializeTheme();
-      assert.equal(restarted.store.getState().preference, 'system', 'A later choice repairs invalid data');
+      assert.equal(restarted.store.getState().preference, 'light', 'A later choice repairs invalid data');
     });
   }
 
   test(`${platform}: failed reads settle and failed writes preserve runtime changes`, async () => {
     const h = harness(platform, { readError: true, write: () => { throw new Error('Write unavailable'); } });
     await h.initializeTheme();
-    assert.equal(h.store.getState().preference, 'light');
+    assert.equal(h.store.getState().preference, 'system');
     h.store.getState().setPreference('dark');
     assert.equal(h.store.getState().preference, 'dark');
     await tick();
@@ -135,6 +135,7 @@ for (const platform of ['android', 'ios']) {
     const { ThemedText } = h.load('components/ThemedText.tsx');
     const { ThemedView } = h.load('components/ThemedView.tsx');
     const { Colors } = h.load('constants/Colors.ts');
+    h.store.getState().setPreference('light');
     h.setScheme('dark');
     assert.equal(useThemeColor({}, 'background'), Colors.light.background, 'Explicit light ignores system dark');
     h.store.getState().setPreference('dark');

@@ -27,7 +27,8 @@ const themeStorage: StateStorage = {
 export const useThemeStore = create<ThemeState>()(
   persist(
     (set) => ({
-      preference: 'light',
+      // New installs follow the phone's light/dark setting; a saved choice still wins.
+      preference: 'system',
       setPreference: (pref) => set({ preference: pref }),
     }),
     {

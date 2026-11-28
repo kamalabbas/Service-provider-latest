@@ -1,4 +1,5 @@
 import { FormInput } from "@/components/form/FormInput";
+import { PolicyConsent } from "@/components/form/PolicyConsent";
 import { AuthLayout } from "@/components/ui/AuthLayout";
 import { BackToLogin } from "@/components/ui/BackToLogin";
 import { PrimaryButton } from "@/components/ui/PrimaryButton";
@@ -20,6 +21,8 @@ const schema = yup
       .string()
       .oneOf([yup.ref("password")], "Passwords must match")
       .required("Confirm your password"),
+    // Required: the account can't be created without agreeing to the policies.
+    acceptPolicies: yup.boolean().oneOf([true], "Tick the box to agree to the Terms of Service and Privacy Policy.").required(),
   })
   .required();
 
@@ -32,14 +35,15 @@ export default function RegisterScreen() {
     control,
     handleSubmit,
     formState: { errors },
-  } = useForm({ resolver: yupResolver(schema), defaultValues: { email: "", password: "", confirmPassword: "" } });
+  } = useForm({ resolver: yupResolver(schema), defaultValues: { email: "", password: "", confirmPassword: "", acceptPolicies: false } });
 
   // API Request Hook
   const { mutate: registerMutate, isPending } = useAuth().registerMutation;
 
   // Submit handler
-  const onSubmit = (data: RegisterRequest) => {
-    registerMutate(data);
+  // The agreement is checked here; only the account details are sent.
+  const onSubmit = ({ email, password, confirmPassword }: RegisterRequest & { acceptPolicies: boolean }) => {
+    registerMutate({ email, password, confirmPassword });
   };
 
   return (
@@ -103,6 +107,13 @@ export default function RegisterScreen() {
             onBlur={onBlur}
             error={errors.confirmPassword?.message as string}
           />
+        )}
+      />
+      <Controller
+        control={control}
+        name="acceptPolicies"
+        render={({ field: { onChange, value } }) => (
+          <PolicyConsent checked={value} onChange={onChange} error={errors.acceptPolicies?.message as string} />
         )}
       />
       <PrimaryButton

@@ -7,6 +7,7 @@ import { Screen } from "@/components/ui/Screen";
 import { Spacing } from "@/constants/Theme";
 import { useBusinessAccess } from "@/hooks/useBusiness";
 import { useMyClients, useSetClientHidden } from "@/hooks/useClients";
+import { exportClients } from "@/services/clientExport";
 import { useThemeColor } from "@/hooks/useThemeColor";
 import { useToastStore } from "@/stores/toastStore";
 import { canViewMyClients } from "@/utility/access";
@@ -25,6 +26,20 @@ export default function ClientsScreen() {
   const [includeArchived, setIncludeArchived] = useState(false);
   const clients = useMyClients({ includeHidden, includeArchivedBusinesses: includeArchived });
   const visibility = useSetClientHidden();
+  const [exporting, setExporting] = useState(false);
+
+  // Exports every client matching the switches above, not just the loaded page.
+  const runExport = async () => {
+    setExporting(true);
+    try {
+      const count = await exportClients({ includeHidden, includeArchivedBusinesses: includeArchived });
+      if (count === 0) showToast("There were no clients to export.", "info");
+    } catch (error) {
+      showToast(error instanceof Error && error.message.includes("Sharing") ? error.message : "Couldn't export your clients. Try again.", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   useFocusEffect(useCallback(() => {
     clients.refetch();
@@ -54,6 +69,16 @@ export default function ClientsScreen() {
         <Notice message="No clients yet. They appear here when you accept an inspection request." />
       ) : (
         <>
+          <PrimaryButton
+            title={exporting ? "Preparing file..." : "Export clients (CSV)"}
+            variant="secondary"
+            size="md"
+            leftIcon="download-outline"
+            onPress={runExport}
+            loading={exporting}
+            disabled={exporting}
+            style={styles.export}
+          />
           {list.map((relationship) => {
             const allowed = clientActions(relationship, user, userTypeCode);
             const setHidden = (isHidden: boolean) => visibility.mutate(
@@ -88,4 +113,5 @@ const styles = StyleSheet.create({
   switchRow: { flexDirection: "row", alignItems: "center", gap: Spacing.md, marginBottom: Spacing.md },
   switchLabel: { flex: 1 },
   end: { textAlign: "center" },
+  export: { marginBottom: Spacing.lg },
 });

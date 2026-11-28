@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import 'react-native-reanimated';
 
+import { ScreenCaptureGuard } from '@/components/ScreenCaptureGuard';
 import { Toast } from '@/components/ui/Toast';
 import { Colors } from '@/constants/Colors';
 import { useColorScheme } from '@/hooks/useColorScheme';
@@ -133,6 +134,7 @@ export default function RootLayout() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <ScreenCaptureGuard />
       <ThemeProvider value={theme}>
         <View style={{ flex: 1, backgroundColor: theme.colors.background }} onLayout={onRootLayout}>
           <Stack>

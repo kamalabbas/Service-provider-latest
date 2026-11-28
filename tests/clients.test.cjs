@@ -101,3 +101,29 @@ test('My clients and My prices are for tradespeople; hired tradespeople list is 
   assert.equal(access.canUseMyPrices(member(['prices.view']), 'tradeperson'), true);
   assert.equal(access.canUseMyPrices(member(['prices.view']), 'builder'), false);
 });
+
+test('client export: a CSV with a header, safe cells and dates only', () => {
+  const box = { exports: {} };
+  const source = ts.transpileModule(fs.readFileSync(path.join(__dirname, '..', 'utility/clientExport.ts'), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+  }).outputText;
+  vm.runInNewContext(source, { module: box, exports: box.exports, require: id => assert.fail(id) });
+  const { csvCell, toClientsCsv, clientsFileName } = box.exports;
+
+  assert.equal(csvCell('Ann'), 'Ann');
+  assert.equal(csvCell('Lee, Ann'), '"Lee, Ann"');
+  assert.equal(csvCell('Say "hi"'), '"Say ""hi"""');
+  assert.equal(csvCell('=HYPERLINK("x")'), `"'=HYPERLINK(""x"")"`, 'Formulas from other members never run in a spreadsheet');
+  assert.equal(csvCell('+61400000000'), "'+61400000000");
+  assert.equal(csvCell(3), '3');
+  assert.equal(csvCell(null), '');
+
+  const csv = toClientsCsv([{
+    clientName: 'Ann Lee', clientMembershipId: 'I100001', clientMobilePhone: '0412 345 678', businessName: 'Sparks, Pty',
+    firstAcceptedAtUtc: '2026-01-02T03:04:05Z', lastAcceptedAtUtc: '2026-11-20T00:00:00Z',
+    acceptedInspectionCount: 3, completedInspectionCount: 2, clientAccountDeactivated: false, isHidden: true,
+  }]);
+  assert.ok(csv.startsWith('\uFEFFClient name,Membership ID,Mobile,Business,'), 'Excel reads UTF-8 with the BOM');
+  assert.equal(csv.split('\r\n')[1], 'Ann Lee,I100001,0412 345 678,"Sparks, Pty",2026-01-02,2026-11-20,3,2,Active,Yes');
+  assert.equal(clientsFileName(new Date('2026-11-27T10:00:00Z')), 'my-clients-2026-11-27.csv');
+});

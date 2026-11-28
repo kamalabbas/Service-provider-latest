@@ -13,6 +13,7 @@ import { formatAud, formatLocalTimestamp } from "@/utility/apiValues";
 import { currentUtcYear, providerPriceActions } from "@/utility/providerPriceRules";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
+import { SkuRow } from "@/components/price/SkuRow";
 import { StyleSheet, View } from "react-native";
 
 const ACTION_LABELS: Record<string, string> = { created: "Submitted", updated: "Changed", withdrawn: "Withdrawn", restored: "Restored" };
@@ -50,7 +51,8 @@ export default function PriceScreen() {
       {row.businessArchivedAtUtc ? <Notice tone="warning" message="This business was deleted. This price is history only." style={styles.notice} /> : null}
 
       <ListSection title="Price">
-        <ListRow icon="pricetag-outline" title={formatAud(row.price)} subtitle={`${row.itemCode} · ${row.calendarYear}`} />
+        <ListRow icon="pricetag-outline" title={formatAud(row.price)} subtitle={`Your ${row.calendarYear} price`} />
+        <SkuRow code={row.itemCode} />
         {row.itemStatus === "retired" ? <ListRow icon="alert-circle-outline" title="Item retired" subtitle="It can only be withdrawn." /> : null}
         <ListRow icon="time-outline" title="Updated" subtitle={formatLocalTimestamp(row.updatedAtUtc)} />
       </ListSection>

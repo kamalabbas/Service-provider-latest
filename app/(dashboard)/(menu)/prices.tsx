@@ -19,6 +19,7 @@ import { formatAud } from "@/utility/apiValues";
 import { canWriteProviderPrices, currentUtcYear } from "@/utility/providerPriceRules";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
+import { YearlyPricesNote } from "@/components/price/YearlyPricesNote";
 import { StyleSheet, Switch, View } from "react-native";
 
 const ALL = "";
@@ -68,6 +69,7 @@ export default function PricesScreen() {
         {canWrite ? <PrimaryButton title="Add a price" leftIcon="add-circle-outline" onPress={() => router.push("/(dashboard)/(menu)/price-submit")} /> : null}
         <PrimaryButton title="Suggest a new item" variant="secondary" leftIcon="bulb-outline" onPress={() => router.push("/(dashboard)/(menu)/price-requests")} />
       </View>
+      <YearlyPricesNote style={styles.view} />
 
       {/* Guide 23: prices (Guide defaults included) count in the public guide only with Provider Visibility. */}
       {account.data && !account.data.hasProviderVisibility ? (
@@ -95,7 +97,7 @@ export default function PricesScreen() {
                 key={row.id}
                 icon={row.withdrawnAtUtc ? "remove-circle-outline" : "pricetag-outline"}
                 title={`${row.itemName} · ${formatAud(row.price)}`}
-                subtitle={[String(row.calendarYear), row.businessName, row.withdrawnAtUtc ? "Withdrawn" : null, row.itemStatus === "retired" ? "Item retired" : null]
+                subtitle={[String(row.calendarYear), `SKU ${row.itemCode}`, row.businessName, row.withdrawnAtUtc ? "Withdrawn" : null, row.itemStatus === "retired" ? "Item retired" : null]
                   .filter(Boolean).join(" · ")}
                 onPress={() => router.push({ pathname: "/(dashboard)/(menu)/price", params: { id: String(row.id) } })}
               />
@@ -148,6 +150,7 @@ function CurrentPriceList({ canWrite }: { canWrite: boolean }) {
               title={`${row.name} · ${formatAud(row.effectivePrice)}`}
               subtitle={[
                 row.occupationName,
+                `SKU ${row.code}`,
                 custom ? (row.calendarYear ? `Your ${row.calendarYear} price` : "Your price") : "Guide price",
                 `Allowed ${formatAud(row.minProviderPrice)}–${formatAud(row.maxProviderPrice)}`,
               ].join(" · ")}

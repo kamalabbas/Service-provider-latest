@@ -7,6 +7,8 @@ import { Spacing } from "@/constants/Theme";
 import { usePriceCatalogueItem } from "@/hooks/usePriceCatalogue";
 import { formatAud } from "@/utility/apiValues";
 import { useLocalSearchParams } from "expo-router";
+import { SkuRow } from "./SkuRow";
+import { YEARLY_PRICES_TEXT } from "./YearlyPricesNote";
 import { StyleSheet, View } from "react-native";
 
 // Guide 13/22: one item of the Global price list. Members see a single price (the admin override,
@@ -21,8 +23,9 @@ export default function PriceItemScreen() {
 
   return (
     <Screen hasHeader title={item.name} subtitle={item.occupationName}>
-      <ListSection title="Typical price" footer="Based on what providers charge. A guide only, not a quote; tax isn't specified.">
+      <ListSection title="Typical price" footer={`Based on what providers charge. A guide only, not a quote; tax isn't specified. ${YEARLY_PRICES_TEXT}`}>
         <ListRow icon="pricetag-outline" title={formatAud(item.price)} subtitle="Typical price in AUD" />
+        <SkuRow code={item.code} />
       </ListSection>
 
       {item.description ? (

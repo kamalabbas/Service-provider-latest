@@ -138,7 +138,7 @@ export default function MenuScreen() {
             <ListRow icon="people-circle-outline" title="My clients" subtitle="Customers your business has worked for"
               onPress={() => router.push("/(dashboard)/(menu)/clients")} />
           ) : null}
-          <ListRow icon="storefront-outline" title="My providers" subtitle="Businesses that have worked for you"
+          <ListRow icon="storefront-outline" title="My traders" subtitle="Tradespeople who have worked for you"
             onPress={() => router.push("/(dashboard)/(menu)/providers")} />
         </ListSection>
       ) : null}
