@@ -31,7 +31,35 @@ export function isTrustedReceiptUrl(value: string | null | undefined): value is 
   }
 }
 
-export const SETTLED_STATUSES = ["succeeded", "failed", "review_required"];
+/** Where Stripe's return page sends the customer: back into the app, which closes the browser. */
+export const PAYMENT_RETURN_PATH = "payment-return";
+
+export interface PaymentReturn {
+  operationId: string | null;
+  checkout: "success" | "cancel" | null;
+}
+
+const OPERATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Reads service-provider://payment-return?operationId=…&checkout=success|cancel. Only a well-formed
+ * operation ID is kept; the outcome is always confirmed with the server, never trusted from the link.
+ */
+export function parsePaymentReturn(url: string | null | undefined): PaymentReturn | null {
+  if (!url) return null;
+  let parsed: URL;
+  try { parsed = new URL(url); } catch { return null; }
+  const path = `${parsed.host}${parsed.pathname}`.replace(/^\/+|\/+$/g, "");
+  if (path !== PAYMENT_RETURN_PATH) return null;
+  const operationId = parsed.searchParams.get("operationId");
+  const checkout = parsed.searchParams.get("checkout");
+  return {
+    operationId: operationId && OPERATION_ID.test(operationId) ? operationId : null,
+    checkout: checkout === "success" || checkout === "cancel" ? checkout : null,
+  };
+}
+
+export const SETTLED_STATUSES =["succeeded", "failed", "review_required"];
 
 /** queued/processing/requires_action keep polling; the rest are final. */
 export const isOperationSettled = (operation: Pick<PaymentOperation, "status"> | null | undefined) =>
@@ -163,11 +191,14 @@ export function renewalReminder(account: Pick<PaymentAccount, "subscription"> | 
 }
 
 /**
- * Which plans a member is offered: tradespeople get Provider (it includes the price guide);
- * everyone else gets Price list. A plan the member already holds or prepaid stays visible.
+ * Which plans a member is offered. Tradespeople only ever see Provider ($50, it includes the price
+ * guide), even if they once held Price list. Everyone else gets Price list ($1), plus any plan they
+ * already hold or prepaid. Until the member type is known nothing is offered, so the screen never
+ * shows the wrong plan while it loads.
  */
 export function plansForMember(plans: readonly PaymentPlan[], userTypeCode: string | null | undefined, subscription?: PaymentSubscription | null): PaymentPlan[] {
-  const offered: PlanCode = userTypeCode === "tradeperson" ? "provider" : "price_list";
+  if (!userTypeCode) return [];
+  if (userTypeCode === "tradeperson") return plans.filter((plan) => plan.code === "provider");
   const held = [subscription?.planCode, subscription?.upcomingPlanCode].filter(Boolean);
-  return plans.filter((plan) => plan.code === offered || held.includes(plan.code));
+  return plans.filter((plan) => plan.code === "price_list" || held.includes(plan.code));
 }

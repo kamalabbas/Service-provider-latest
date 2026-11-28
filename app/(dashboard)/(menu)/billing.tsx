@@ -50,7 +50,7 @@ export default function BillingScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ operationId?: string }>();
   const user = useAuthStore((state) => state.user);
-  const { userTypeCode } = useBusinessAccess();
+  const { userTypeCode, member } = useBusinessAccess();
   const showToast = useToastStore((state) => state.showToast);
   const account = usePaymentAccount();
   const plans = usePaymentPlans();
@@ -87,7 +87,7 @@ export default function BillingScreen() {
   if (!canViewPayments(user)) {
     return <Screen hasHeader><Notice tone="warning" message="You don't have permission to view billing." /></Screen>;
   }
-  if (account.isLoading || plans.isLoading) return <Screen hasHeader><Loader visible overlay={false} message="Loading billing…" /></Screen>;
+  if (account.isLoading || plans.isLoading || member.isLoading) return <Screen hasHeader><Loader visible overlay={false} message="Loading billing…" /></Screen>;
 
   const data = account.data;
   const allPlans = plans.data ?? [];

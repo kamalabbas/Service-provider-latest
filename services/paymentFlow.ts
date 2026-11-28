@@ -1,14 +1,24 @@
-import { isTrustedPaymentUrl } from '@/utility/paymentRules';
+import { isTrustedPaymentUrl, PAYMENT_RETURN_PATH, parsePaymentReturn, type PaymentReturn } from '@/utility/paymentRules';
+import * as Linking from 'expo-linking';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 
 // Guide 21: shared Checkout plumbing. Card details are entered only on Stripe's hosted page,
 // opened in the system browser (Safari View Controller / Custom Tabs), which the app can't read.
 
-/** Opens a Stripe-hosted page. Anything that isn't an https Stripe address is refused. */
-export async function openPaymentPage(url: string | null | undefined): Promise<void> {
+/** The in-app link Stripe's return page redirects to, e.g. service-provider://payment-return. */
+export const paymentReturnUrl = () => Linking.createURL(PAYMENT_RETURN_PATH);
+
+/**
+ * Opens a Stripe-hosted page. Anything that isn't an https Stripe address is refused.
+ * The browser closes by itself when Stripe's return page sends the customer back to the app
+ * (the backend redirects to the payment-return link); otherwise they close it with Done.
+ * Returns what the return link said, or null when the browser was closed by hand.
+ */
+export async function openPaymentPage(url: string | null | undefined): Promise<PaymentReturn | null> {
   if (!isTrustedPaymentUrl(url)) throw new Error("This payment link isn't a secure Stripe page, so it wasn't opened.");
-  await WebBrowser.openBrowserAsync(url, { dismissButtonStyle: 'done', showInRecents: true, createTask: false });
+  const result = await WebBrowser.openAuthSessionAsync(url, paymentReturnUrl(), { showInRecents: true, createTask: false });
+  return result.type === 'success' ? parsePaymentReturn(result.url) : null;
 }
 
 const PENDING_KEY = 'payment_pending_operations';

@@ -152,10 +152,13 @@ export function usePaymentFlow({ kind, label, onSettled }: PaymentFlowOptions) {
   const open = useCallback(async (url?: string | null) => {
     try {
       await openPaymentPage(url);
+      // Back from Stripe (returned automatically or closed by hand): check the result now
+      // rather than waiting for the next poll. The server's answer is what counts.
+      void queryClient.invalidateQueries({ queryKey: ["payments", accountId] });
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : "The payment page couldn't be opened.");
     }
-  }, []);
+  }, [accountId, queryClient]);
 
   /** `inputKey` must change whenever the input changes; identical input reuses the request ID. */
   const start = useCallback(async (inputKey: string, submit: (requestId: string) => Promise<{ data?: PaymentOperation | null }>) => {

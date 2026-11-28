@@ -19,13 +19,17 @@ const api = { getData: record('get'), postData: record('post'), putData: record(
 
 const secure = new Map();
 const opened = [];
+const returns = [];
+let nextSession = { type: 'dismiss' };
 const stubs = {
   'expo-secure-store': {
     getItemAsync: async key => secure.get(key) ?? null,
     setItemAsync: async (key, value) => { secure.set(key, value); },
     deleteItemAsync: async key => { secure.delete(key); },
   },
-  'expo-web-browser': { openBrowserAsync: async url => { opened.push(url); return { type: 'opened' }; } },
+  // The auth session closes itself on the return link; the next result is set per test.
+  'expo-web-browser': { openAuthSessionAsync: async (url, returnUrl) => { opened.push(url); returns.push(returnUrl); return nextSession; } },
+  'expo-linking': { createURL: path => `service-provider://${path}` },
   yup: require('yup'),
 };
 
@@ -133,8 +137,9 @@ test('only https Stripe pages are opened for payment', async () => {
     'https://user:pw@checkout.stripe.com/c', 'javascript:alert(1)', '', null]) {
     assert.equal(rules.isTrustedPaymentUrl(url), false, String(url));
   }
-  await flow.openPaymentPage('https://checkout.stripe.com/c/pay/cs_test_1');
+  assert.equal(await flow.openPaymentPage('https://checkout.stripe.com/c/pay/cs_test_1'), null, 'Closed by hand: no return link');
   assert.deepEqual(opened, ['https://checkout.stripe.com/c/pay/cs_test_1']);
+  assert.deepEqual(returns, ['service-provider://payment-return'], 'The browser closes itself on the app return link');
   await assert.rejects(flow.openPaymentPage('https://evil.example/pay'), /secure Stripe page/);
   assert.equal(opened.length, 1, 'Refused links are never opened');
   assert.equal(rules.isTrustedReceiptUrl('https://pay.stripe.com/receipts/x'), true);
@@ -228,6 +233,20 @@ test('plans by member type: Price list for members, Provider for tradespeople; h
   assert.deepEqual(codes(rules.plansForMember(plans, 'individual')), ['price_list']);
   assert.deepEqual(codes(rules.plansForMember(plans, 'builder')), ['price_list']);
   assert.deepEqual(codes(rules.plansForMember(plans, 'tradeperson')), ['provider']);
-  assert.deepEqual(codes(rules.plansForMember(plans, 'tradeperson', sub().subscription)), ['price_list', 'provider'], 'An existing Price list term is still shown');
-  assert.deepEqual(codes(rules.plansForMember(plans, null)), ['price_list']);
+  assert.deepEqual(codes(rules.plansForMember(plans, 'tradeperson', sub().subscription)), ['provider'], 'Tradespeople only ever see the $50 plan');
+  assert.deepEqual(codes(rules.plansForMember(plans, 'individual', { planCode: 'provider' })), ['price_list', 'provider'], 'Other members still see a plan they hold');
+  assert.deepEqual(codes(rules.plansForMember(plans, null)), [], 'Nothing is offered until the member type is known');
+});
+
+test('the payment return link brings the customer back with the operation to check', async () => {
+  const id = '3f2c1a9e-8b7d-4c6e-9f10-112233445566';
+  assert.deepEqual(plain(rules.parsePaymentReturn(`service-provider://payment-return?operationId=${id}&checkout=success`)), { operationId: id, checkout: 'success' });
+  assert.deepEqual(plain(rules.parsePaymentReturn('service-provider:///payment-return?checkout=cancel')), { operationId: null, checkout: 'cancel' });
+  assert.deepEqual(plain(rules.parsePaymentReturn('service-provider://payment-return?operationId=../../x&checkout=paid')), { operationId: null, checkout: null }, 'Only a well-formed ID is kept');
+  for (const url of ['service-provider://billing?operationId=' + id, 'https://evil.example/payment-return', 'not a url', '', null]) {
+    assert.equal(rules.parsePaymentReturn(url), null, String(url));
+  }
+  nextSession = { type: 'success', url: `service-provider://payment-return?operationId=${id}&checkout=success` };
+  assert.deepEqual(plain(await flow.openPaymentPage('https://checkout.stripe.com/c/pay/cs_test_2')), { operationId: id, checkout: 'success' });
+  nextSession = { type: 'dismiss' };
 });

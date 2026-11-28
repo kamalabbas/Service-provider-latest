@@ -76,7 +76,8 @@ export function notifyApiError(error: unknown, context: { action?: ApiErrorActio
 const api = create({
   baseURL: normalizeApiOrigin(process.env.EXPO_PUBLIC_BASE_URL),
   timeout: 60000,
-  headers: { Accept: 'application/json, application/problem+json' },
+  // X-Client-App tells the backend to send Stripe customers back into the app, not a web page.
+  headers: { Accept: 'application/json, application/problem+json', 'X-Client-App': 'mobile' },
   paramsSerializer: { serialize: serializeQuery },
   transformResponse: [function (data, headers) {
     if (this.responseType && this.responseType !== 'json') return data;
