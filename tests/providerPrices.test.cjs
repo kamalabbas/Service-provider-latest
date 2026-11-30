@@ -107,13 +107,17 @@ const row = overrides => ({
 });
 const actions = (target, rows = [target], user = owner(), type = 'tradeperson') => plain(rules.providerPriceActions(target, rows, user, type, now));
 
-test('yearly rows: current year editable; older latest row can only be withdrawn', () => {
+test('a price is set once a year: no changes or restores, and only retired items can be withdrawn', () => {
   assert.equal(rules.currentUtcYear(now), 2030);
-  assert.deepEqual(actions(row()), { edit: true, restore: false, withdraw: true });
-  assert.deepEqual(actions(row({ withdrawnAtUtc: '2030-05-01T00:00:00Z' })), { edit: false, restore: true, withdraw: false });
-  const older = row({ id: 2, calendarYear: 2029 });
-  assert.deepEqual(actions(older, [older]), { edit: false, restore: false, withdraw: true }, 'Latest older row');
-  assert.deepEqual(actions(older, [older, row({ id: 3, calendarYear: 2030 })]), { edit: false, restore: false, withdraw: false }, 'Superseded by a newer year');
+  assert.deepEqual(actions(row()), { edit: false, restore: false, withdraw: false }, "This year's price is locked");
+  assert.deepEqual(actions(row({ withdrawnAtUtc: '2030-05-01T00:00:00Z' })), { edit: false, restore: false, withdraw: false }, "A withdrawn price can't be set again this year");
+  const older = row({ id: 2, calendarYear: 2029, itemStatus: 'retired' });
+  assert.deepEqual(actions(older, [older]), { edit: false, restore: false, withdraw: true }, 'Latest older row of a retired item');
+  assert.deepEqual(actions(older, [older, row({ id: 3, calendarYear: 2030, itemStatus: 'retired' })]), { edit: false, restore: false, withdraw: false }, 'Superseded by a newer year');
+  assert.equal(rules.isSetThisYear({ submissionId: 5, calendarYear: 2030 }, now), true);
+  assert.equal(rules.isSetThisYear({ submissionId: 5, calendarYear: 2029 }, now), false, "Last year's price: this year's can be set");
+  assert.equal(rules.isSetThisYear({ submissionId: null, calendarYear: null }, now), false, 'Guide price only');
+  assert.equal(rules.nextPriceChangeDate(now), '1 January 2031');
   assert.deepEqual(actions(row({ id: 4, calendarYear: 2029, withdrawnAtUtc: '2029-12-01T00:00:00Z' })), { edit: false, restore: false, withdraw: false }, 'Older rows cannot be restored');
 });
 
@@ -122,7 +126,7 @@ test('retired items allow withdrawal only; archived history and ineligible provi
   assert.deepEqual(actions(row({ itemStatus: 'retired', withdrawnAtUtc: '2030-05-01T00:00:00Z' })), { edit: false, restore: false, withdraw: false });
   assert.deepEqual(actions(row({ businessArchivedAtUtc: '2030-05-01T00:00:00Z' })), { edit: false, restore: false, withdraw: false });
   assert.deepEqual(actions(row(), [row()], owner(), 'individual'), { edit: false, restore: false, withdraw: false }, 'View is not eligibility');
-  assert.deepEqual(actions(row(), [row()], owner(['prices.view', 'prices.delete'])), { edit: false, restore: false, withdraw: true });
+  assert.deepEqual(actions(row({ itemStatus: 'retired' }), [row({ itemStatus: 'retired' })], owner(['prices.view', 'prices.delete'])), { edit: false, restore: false, withdraw: true });
   assert.deepEqual(actions(row(), [row()], { ...owner(), id: '99' }), { edit: false, restore: false, withdraw: false });
   assert.equal(rules.canWriteProviderPrices(owner(), 'tradeperson'), true);
   assert.equal(rules.canWriteProviderPrices(owner(['prices.view']), 'tradeperson'), false);

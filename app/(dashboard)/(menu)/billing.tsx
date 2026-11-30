@@ -18,7 +18,7 @@ import { setupSavedCard, startSubscriptionCheckout, upgradeSubscriptionPlan } fr
 import { useAuthStore } from "@/stores/authStore";
 import { useToastStore } from "@/stores/toastStore";
 import { canDeletePayments, canManagePayments, canViewPayments } from "@/utility/access";
-import { formatMinor, planAction, planPrice, plansForMember, renewalReminder, SUBSCRIPTION_STATUS_LABELS, subscriptionSummary, type PlanAction } from "@/utility/paymentRules";
+import { duplicateCardIds, formatMinor, planAction, planPrice, plansForMember, renewalReminder, SUBSCRIPTION_STATUS_LABELS, subscriptionSummary, type PlanAction } from "@/utility/paymentRules";
 import { UUID_PATTERN } from "@/utility/uuid";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
@@ -96,6 +96,10 @@ export default function BillingScreen() {
   const busy = flows.some((flow) => flow.submitting || flow.polling);
   const chosenPrice = choice ? planPrice(choice.plan) : null;
   const reminder = renewalReminder(data);
+  const savedCards = cards.data ?? [];
+  const duplicates = duplicateCardIds(savedCards);
+  const cardName = (card: { brand: string; last4: string; expMonth: number; expYear: number }) =>
+    `${card.brand.toUpperCase()} •••• ${card.last4} (${String(card.expMonth).padStart(2, "0")}/${card.expYear})`;
 
   const buy = () => {
     if (!choice || !chosenPrice) return;
@@ -186,16 +190,18 @@ export default function BillingScreen() {
       })}
 
       <ListSection title="Saved cards" footer="Cards are stored by Stripe. We only see the brand, last 4 digits and expiry.">
-        {(cards.data ?? []).map((card) => (
+        {savedCards.map((card) => (
           <ListRow
             key={card.id}
-            icon="card-outline"
+            icon={duplicates.has(card.id) ? "copy-outline" : "card-outline"}
             title={`${card.brand.toUpperCase()} •••• ${card.last4}${card.isDefault ? " (default)" : ""}`}
-            subtitle={`Expires ${String(card.expMonth).padStart(2, "0")}/${card.expYear}`}
+            subtitle={duplicates.has(card.id)
+              ? `Expires ${String(card.expMonth).padStart(2, "0")}/${card.expYear} · Looks like a copy of another saved card. Tap to remove it.`
+              : `Expires ${String(card.expMonth).padStart(2, "0")}/${card.expYear}`}
             onPress={() => setRemoving(card)}
           />
         ))}
-        {(cards.data ?? []).length === 0 ? <ListRow icon="card-outline" title="No saved cards" /> : null}
+        {savedCards.length === 0 ? <ListRow icon="card-outline" title="No saved cards" /> : null}
       </ListSection>
       {canManagePayments(user) ? (
         <PrimaryButton title="Add a card" variant="secondary" leftIcon="add-circle-outline" onPress={() => { setConsent(false); setAddingCard(true); }} disabled={busy} style={styles.spaced} />
@@ -226,7 +232,9 @@ export default function BillingScreen() {
         visible={addingCard}
         icon="card-outline"
         title="Add a card"
-        message="You'll enter the card on Stripe's secure page. Nothing is charged now; it becomes your default card."
+        message={savedCards.length
+          ? `Already saved: ${savedCards.map(cardName).join(", ")}. Don't add one of these again. You'll enter the new card on Stripe's secure page; nothing is charged now and it becomes your default card.`
+          : "You'll enter the card on Stripe's secure page. Nothing is charged now; it becomes your default card."}
         confirmLabel="Continue"
         confirmDisabled={!consent}
         onConfirm={addCard}

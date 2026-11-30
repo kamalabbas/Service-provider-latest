@@ -1,4 +1,4 @@
-import type { PaymentAccount, PaymentOperation, PaymentPlan, PaymentSubscription, PlanCode } from "@/interfaces/payment.interface";
+import type { PaymentAccount, PaymentOperation, PaymentPlan, PaymentSubscription, PlanCode, SavedCard } from "@/interfaces/payment.interface";
 
 /** Integer cents to "$5.00" (AUD); zero and refunds display too. */
 export function formatMinor(amountMinor: number | null | undefined, currency = "AUD", locale?: string): string {
@@ -201,4 +201,24 @@ export function plansForMember(plans: readonly PaymentPlan[], userTypeCode: stri
   if (userTypeCode === "tradeperson") return plans.filter((plan) => plan.code === "provider");
   const held = [subscription?.planCode, subscription?.upcomingPlanCode].filter(Boolean);
   return plans.filter((plan) => plan.code === "price_list" || held.includes(plan.code));
+}
+
+type CardLike = Pick<SavedCard, "id" | "brand" | "last4" | "expMonth" | "expYear" | "isDefault">;
+
+const cardKey = (card: CardLike) => `${card.brand.toLowerCase()}|${card.last4}|${card.expMonth}|${card.expYear}`;
+
+/**
+ * Cards that look like a copy of another saved card (same brand, last 4 and expiry). The default
+ * card, else the first listed, is treated as the original. Only Stripe can say for certain.
+ */
+export function duplicateCardIds(cards: readonly CardLike[]): Set<string> {
+  const groups = new Map<string, CardLike[]>();
+  for (const card of cards) groups.set(cardKey(card), [...(groups.get(cardKey(card)) ?? []), card]);
+  const duplicates = new Set<string>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const keep = group.find((card) => card.isDefault) ?? group[0];
+    for (const card of group) if (card.id !== keep.id) duplicates.add(card.id);
+  }
+  return duplicates;
 }

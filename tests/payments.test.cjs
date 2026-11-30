@@ -250,3 +250,10 @@ test('the payment return link brings the customer back with the operation to che
   assert.deepEqual(plain(await flow.openPaymentPage('https://checkout.stripe.com/c/pay/cs_test_2')), { operationId: id, checkout: 'success' });
   nextSession = { type: 'dismiss' };
 });
+
+test('a card with the same brand, last 4 and expiry as another is flagged as a copy', () => {
+  const card = (id, extra = {}) => ({ id, brand: 'visa', last4: '4242', expMonth: 4, expYear: 2030, isDefault: false, ...extra });
+  assert.deepEqual([...rules.duplicateCardIds([card('a'), card('b', { isDefault: true }), card('c', { brand: 'VISA' })])].sort(), ['a', 'c'], 'The default is kept as the original');
+  assert.deepEqual([...rules.duplicateCardIds([card('a'), card('b')])], ['b'], 'Otherwise the first listed is the original');
+  assert.deepEqual([...rules.duplicateCardIds([card('a'), card('b', { last4: '1111' }), card('c', { expYear: 2031 })])], [], 'Different cards are never flagged');
+});

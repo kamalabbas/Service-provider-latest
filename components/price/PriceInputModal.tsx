@@ -5,7 +5,7 @@ import { Radius, Spacing } from "@/constants/Theme";
 import { useThemeColor } from "@/hooks/useThemeColor";
 import type { PriceRange } from "@/interfaces/providerPrice.interface";
 import { audToCents, centsToAud, formatAud } from "@/utility/apiValues";
-import { priceRangeError } from "@/utility/providerPriceRules";
+import { priceRangeError, nextPriceChangeDate } from "@/utility/providerPriceRules";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -60,6 +60,7 @@ export function PriceInputModal({ visible, title, confirmLabel, item, initialPri
       visible={visible}
       icon="pricetag-outline"
       title={title}
+      message={`You can set this price once a year. After you save it, it can't be changed until ${nextPriceChangeDate()}.`}
       confirmLabel={confirmLabel}
       isLoading={isLoading}
       onConfirm={confirm}

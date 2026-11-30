@@ -29,8 +29,8 @@ export interface ProviderPriceActions {
 }
 
 /**
- * Current-year rows can be edited, withdrawn and restored; the latest older row can
- * only be withdrawn. Retired items allow withdrawal only. Archived businesses are history.
+ * A trader sets each item's price once per calendar year. After that it's fixed until 1 January:
+ * no changes and no restoring with a new price. Only a retired item's price can be withdrawn.
  */
 export function providerPriceActions(
   row: ProviderPrice,
@@ -44,13 +44,19 @@ export function providerPriceActions(
   const current = row.calendarYear === currentUtcYear(now);
   const withdrawn = !!row.withdrawnAtUtc;
   const retired = row.itemStatus === "retired";
-  const manage = eligible && can(user, ["prices.manage"]);
   return {
-    edit: manage && current && !withdrawn && !retired,
-    restore: manage && current && withdrawn && !retired,
-    withdraw: eligible && !withdrawn && (current || isLatestRow(row, rows)) && can(user, ["prices.delete"]),
+    edit: false,
+    restore: false,
+    withdraw: eligible && retired && !withdrawn && (current || isLatestRow(row, rows)) && can(user, ["prices.delete"]),
   };
 }
+
+/** True when this item already has a price (set or withdrawn) for the current year: it's locked. */
+export const isSetThisYear = (row: { submissionId?: number | null; calendarYear?: number | null }, now = Date.now()) =>
+  !!row.submissionId && row.calendarYear === currentUtcYear(now);
+
+/** "1 January 2027": when a locked price can next be set. */
+export const nextPriceChangeDate = (now = Date.now()) => `1 January ${currentUtcYear(now) + 1}`;
 
 /** Positive AUD with at most 2 decimals, inside the item's current min–max range. */
 export function priceRangeError(value: string, item: PriceRange): string | null {

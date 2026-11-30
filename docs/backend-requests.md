@@ -55,3 +55,35 @@ Returns the provider's rated inspections, newest first, paged like other lists:
 
 Once this exists, the app adds a Reviews section to the trader's page in Find (average, star
 breakdown, latest comments and "See all reviews").
+
+## 3. Don't save the same card twice
+
+**Problem:** a customer can add the same card again, and it shows twice under Saved cards.
+
+**What the app does now:** before "Add a card" it lists the cards already saved, and in the list it
+flags a card with the same brand, last 4 digits and expiry as another one ("Looks like a copy").
+That can't be exact: two different cards can share those details.
+
+**What the backend needs to do:** when a card setup completes (`setup_intent.succeeded` / the new
+PaymentMethod is attached), compare its `card.fingerprint` with the customer's other saved cards. If
+it matches one:
+
+- detach the new PaymentMethod (keep the original),
+- if the new one had been made the default, make the original the default again,
+- finish the card-setup operation as succeeded with a code such as `CARD_ALREADY_SAVED` so the app
+  can say "This card is already saved".
+
+## 4. A trader can set each price once a year
+
+**Rule:** a trader sets each item's price once per calendar year. After that it's fixed until 1 January.
+
+**What the app does now:** it hides "Change price" and "Restore with a new price", and the price
+list sends a trader to the saved price (not the price box) once this year's price is set.
+
+**What the backend needs to do** (so it can't be bypassed):
+
+- `PUT /api/provider-prices/{id}` (change) and the restore call: refuse with `409` and a code such as
+  `PRICE_LOCKED_FOR_YEAR` when the row is for the current year. Admin overrides can stay.
+- Submitting a price for an item that already has a row this year (set or withdrawn): refuse the
+  same way.
+- Withdrawal: only for retired items.
