@@ -2,9 +2,10 @@
 
 > **Update 2026-12-01:** requests 1 (return to the app), 2 (public reviews) and 3 (already-saved
 > cards) shipped in guide 27 (migration V045, `docs/2026-12-01-brd/`), and the app now uses them.
-> Request 4 (yearly price lock on the server) is still open.
+> Request 4 (yearly price lock on the server) is still open. Request 5 (draft prices) was added on
+> 2026-12-01.
 
-Two small backend changes the app is waiting on. The app side of the first is already built.
+Backend changes the app has asked for.
 
 ## 1. Return to the app after a Stripe payment
 
@@ -91,3 +92,40 @@ list sends a trader to the saved price (not the price box) once this year's pric
 - Submitting a price for an item that already has a row this year (set or withdrawn): refuse the
   same way.
 - Withdrawal: only for retired items.
+
+## 5. Draft prices
+
+**Problem:** a trader's price goes live as soon as it's sent (`POST /api/provider-prices`). Because
+each price is fixed for the year (request 4), traders want to enter prices, look them over, and only
+then publish them. Nothing on the server holds a price that isn't live yet.
+
+**What the backend needs to add** (for the signed-in trader's own business; admins can read them):
+
+| Call | What it does |
+|---|---|
+| `GET /api/provider-prices/drafts?page=1&pageSize=20` | The trader's drafts, newest first, paged like other lists. |
+| `PUT /api/provider-prices/drafts/{itemId}` body `{ "price": 120.00 }` | Create or replace the draft for one item (one draft per item). |
+| `DELETE /api/provider-prices/drafts/{itemId}` | Discard a draft. |
+| `POST /api/provider-prices/drafts/publish` body `{ "itemIds": [12, 15] }` (empty = all) | Publish the chosen drafts as this year's prices, then remove them. |
+
+A draft row:
+
+```json
+{ "itemId": 12, "itemCode": "EL-001", "itemName": "Switchboard upgrade", "occupationCode": "electrician",
+  "price": 120.00, "currencyCode": "AUD", "minProviderPrice": 90.00, "maxProviderPrice": 180.00,
+  "isValid": true, "problem": null, "updatedAtUtc": "2026-12-01T03:04:05Z" }
+```
+
+- **Drafts are private.** They never count towards the average, search, quotes or the price guide.
+- **Saving a draft** checks the price format and that the item can be priced by this trader, but
+  allows a price outside the current range. `isValid`/`problem` (for example `OUT_OF_RANGE`,
+  `ITEM_RETIRED`, `ALREADY_SET_THIS_YEAR`) say why it can't be published yet, re-checked on every read.
+- **Publishing** applies the normal submit rules to each draft, including the yearly lock in request 4.
+  It returns, per item, `published` with the new price row id, or `failed` with the same codes. Drafts
+  that publish are deleted; failed ones stay. Each item publishes on its own, so one bad draft
+  doesn't block the rest.
+- **Year end:** drafts aren't tied to a year; on publish they become the current year's price.
+- **Notifications:** none for saving drafts; publishing can send the usual "price saved" event.
+
+Once this exists, the app adds a **Drafts** section to My prices: "Save as draft" next to "Save price"
+in the price box, a list of drafts with any problem shown, and "Publish" (one or all).
