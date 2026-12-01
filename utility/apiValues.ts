@@ -29,7 +29,7 @@ export function centsToAud(cents: number): number {
   return amount;
 }
 
-export function formatAud(amount: string | number, locale?: string): string {
+export function formatAud(amount: string | number, locale = 'en-AU'): string {
   return new Intl.NumberFormat(locale, { style: 'currency', currency: 'AUD' }).format(centsToAud(audToCents(amount)));
 }
 
