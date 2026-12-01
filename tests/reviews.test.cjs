@@ -82,3 +82,15 @@ test('review dates read naturally for the last week', () => {
   assert.equal(reviews.reviewDate(null, now), '');
   assert.equal(reviews.reviewDate('not a date', now), '');
 });
+
+test('guide 27: the public review feed uses its own totals and shows names as returned', () => {
+  const summary = reviews.summarizeRatings;
+  assert.ok(summary);
+  assert.deepEqual(plain(reviews.feedSummary({ providerAverageRating: 4.5, providerRatingCount: 12, ratingCounts: { 1: 0, 2: 1, 3: 0, 4: 3, 5: 8 } })),
+    { average: 4.5, count: 12, breakdown: [8, 3, 0, 1, 0] }, 'Totals cover pages not loaded yet');
+  assert.deepEqual(plain(reviews.feedSummary({ providerAverageRating: null, providerRatingCount: 0, ratingCounts: {} })),
+    { average: null, count: 0, breakdown: [0, 0, 0, 0, 0] }, 'No reviews yet');
+  assert.deepEqual(plain(reviews.feedSummary(null)), { average: null, count: 0, breakdown: [0, 0, 0, 0, 0] });
+  assert.deepEqual(plain(reviews.fromServiceReview({ id: 123, score: 5, note: '  ', ratedAtUtc: '2026-11-20T03:04:05Z', serviceTitle: 'Switchboard upgrades', reviewerName: 'Kamal A.' })),
+    { id: 123, score: 5, note: null, reviewer: 'Kamal A.', serviceTitle: 'Switchboard upgrades', ratedAtUtc: '2026-11-20T03:04:05Z' }, 'Score-only reviews keep a null note');
+});

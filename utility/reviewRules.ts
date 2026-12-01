@@ -1,4 +1,5 @@
 import type { Inspection } from "@/interfaces/inspection.interface";
+import type { ServiceReview, ServiceReviewPage } from "@/interfaces/service.interface";
 
 /** A rated inspection, as a review. */
 export interface Review {
@@ -65,4 +66,24 @@ export function reviewDate(value: string | null | undefined, now = Date.now()): 
   if (days === 1) return "Yesterday";
   if (days < 7) return `${days} days ago`;
   return new Date(time).toLocaleDateString();
+}
+
+/** Guide 27: a provider review from the public reviews feed, as a review card. */
+export const fromServiceReview = (review: ServiceReview): Review => ({
+  id: review.id,
+  score: review.score,
+  note: review.note?.trim() || null,
+  reviewer: review.reviewerName?.trim() || "A customer",
+  serviceTitle: review.serviceTitle,
+  ratedAtUtc: review.ratedAtUtc,
+});
+
+/** The feed's totals (all visible reviews, not just the loaded page) as a summary card. */
+export function feedSummary(page: Pick<ServiceReviewPage, "providerAverageRating" | "providerRatingCount" | "ratingCounts"> | null | undefined): RatingSummary {
+  const count = (score: number) => Math.max(0, Math.trunc(Number(page?.ratingCounts?.[String(score)] ?? 0)) || 0);
+  return {
+    average: page?.providerAverageRating ?? null,
+    count: page?.providerRatingCount ?? 0,
+    breakdown: [count(5), count(4), count(3), count(2), count(1)],
+  };
 }

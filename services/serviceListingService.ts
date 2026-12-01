@@ -5,6 +5,7 @@ import {
   ServiceListingListResponse,
   ServiceListingResponse,
   ServiceSearchFilters,
+  ServiceReviewPageResponse,
   ServiceSearchResponse,
 } from "@/interfaces/service.interface";
 import { pageParams } from "@/utility/apiTransport";
@@ -52,6 +53,10 @@ export const searchServices = (filters: ServiceSearchFilters, page = 1, pageSize
 /** Another member's discoverable listing; may 404 once it is no longer discoverable. */
 export const getDiscoveredService = (serviceId: number, signal?: AbortSignal) =>
   getData<DiscoveredServiceResponse>(`/api/services/${requireDatabaseId(serviceId)}`, { signal });
+
+/** Guide 27: the provider's written reviews across their listings, newest first (page 1–1000, size 1–100). */
+export const getServiceReviews = (serviceId: number, page = 1, pageSize = 10, signal?: AbortSignal) =>
+  getData<ServiceReviewPageResponse>(`/api/services/${requireDatabaseId(serviceId)}/reviews`, { params: pageParams(page, pageSize), signal });
 
 // Admin (guide 19): SuperAdmin target-user listings, by stable IDs.
 export const adminListUserServices = (userId: number, signal?: AbortSignal) =>

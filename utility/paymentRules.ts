@@ -1,4 +1,4 @@
-import type { PaymentAccount, PaymentOperation, PaymentPlan, PaymentSubscription, PlanCode, SavedCard } from "@/interfaces/payment.interface";
+import type { PaymentAccount, PaymentOperation, PaymentPlan, PaymentSubscription, PlanCode } from "@/interfaces/payment.interface";
 
 /** Integer cents to "$5.00" (AUD); zero and refunds display too. */
 export function formatMinor(amountMinor: number | null | undefined, currency = "AUD", locale?: string): string {
@@ -41,16 +41,20 @@ export interface PaymentReturn {
 
 const OPERATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** The app's link scheme (app.json "scheme"). */
+export const APP_SCHEME = "service-provider";
+
 /**
- * Reads service-provider://payment-return?operationId=…&checkout=success|cancel. Only a well-formed
- * operation ID is kept; the outcome is always confirmed with the server, never trusted from the link.
+ * Guide 27: reads service-provider://payment-return?operationId=…&checkout=success|cancel. Only that
+ * scheme and host are accepted, and only a well-formed operation ID is kept. checkout is just what
+ * the browser did: the payment's real outcome always comes from the server.
  */
 export function parsePaymentReturn(url: string | null | undefined): PaymentReturn | null {
   if (!url) return null;
   let parsed: URL;
   try { parsed = new URL(url); } catch { return null; }
   const path = `${parsed.host}${parsed.pathname}`.replace(/^\/+|\/+$/g, "");
-  if (path !== PAYMENT_RETURN_PATH) return null;
+  if (parsed.protocol !== `${APP_SCHEME}:` || path !== PAYMENT_RETURN_PATH) return null;
   const operationId = parsed.searchParams.get("operationId");
   const checkout = parsed.searchParams.get("checkout");
   return {
@@ -201,24 +205,4 @@ export function plansForMember(plans: readonly PaymentPlan[], userTypeCode: stri
   if (userTypeCode === "tradeperson") return plans.filter((plan) => plan.code === "provider");
   const held = [subscription?.planCode, subscription?.upcomingPlanCode].filter(Boolean);
   return plans.filter((plan) => plan.code === "price_list" || held.includes(plan.code));
-}
-
-type CardLike = Pick<SavedCard, "id" | "brand" | "last4" | "expMonth" | "expYear" | "isDefault">;
-
-const cardKey = (card: CardLike) => `${card.brand.toLowerCase()}|${card.last4}|${card.expMonth}|${card.expYear}`;
-
-/**
- * Cards that look like a copy of another saved card (same brand, last 4 and expiry). The default
- * card, else the first listed, is treated as the original. Only Stripe can say for certain.
- */
-export function duplicateCardIds(cards: readonly CardLike[]): Set<string> {
-  const groups = new Map<string, CardLike[]>();
-  for (const card of cards) groups.set(cardKey(card), [...(groups.get(cardKey(card)) ?? []), card]);
-  const duplicates = new Set<string>();
-  for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    const keep = group.find((card) => card.isDefault) ?? group[0];
-    for (const card of group) if (card.id !== keep.id) duplicates.add(card.id);
-  }
-  return duplicates;
 }

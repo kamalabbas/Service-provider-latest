@@ -143,3 +143,14 @@ test('gates: view, publish by eligible type, archive, inspection availability', 
 test('only tradespeople publish services (guide 22)', () => {
   for (const type of ['builder', 'developer']) assert.equal(access.canManageOwnServices(user(['services.manage']), type), false, type);
 });
+
+test('guide 27: provider reviews are read per discovered service, 10 per page by default', async () => {
+  calls.length = 0;
+  await service.getServiceReviews(7);
+  await service.getServiceReviews(7, 3, 25);
+  assert.deepEqual(plain(calls).map(call => [`${call.method} ${call.url}`, call.params]), [
+    ['get /api/services/7/reviews', { page: 1, pageSize: 10 }],
+    ['get /api/services/7/reviews', { page: 3, pageSize: 25 }],
+  ]);
+  assert.throws(() => service.getServiceReviews(0), /database ID/);
+});

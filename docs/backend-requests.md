@@ -1,5 +1,9 @@
 # Backend requests from the mobile app
 
+> **Update 2026-12-01:** requests 1 (return to the app), 2 (public reviews) and 3 (already-saved
+> cards) shipped in guide 27 (migration V045, `docs/2026-12-01-brd/`), and the app now uses them.
+> Request 4 (yearly price lock on the server) is still open.
+
 Two small backend changes the app is waiting on. The app side of the first is already built.
 
 ## 1. Return to the app after a Stripe payment

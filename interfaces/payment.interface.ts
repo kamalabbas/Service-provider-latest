@@ -83,6 +83,8 @@ export interface PaymentOperation {
   /** Paid but the resource couldn't be created: an automatic full refund follows. */
   refundRequired: boolean;
   errorCode?: string | null;
+  /** Guide 27: an outcome detail on success, e.g. CARD_ALREADY_SAVED for a card setup. */
+  resultCode?: string | null;
   /** Guide 23: what the operation charged (cents; 0 for a free upgrade) and the access it bought. */
   amountMinor?: number | null;
   planCode?: string | null;

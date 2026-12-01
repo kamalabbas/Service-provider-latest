@@ -243,17 +243,10 @@ test('the payment return link brings the customer back with the operation to che
   assert.deepEqual(plain(rules.parsePaymentReturn(`service-provider://payment-return?operationId=${id}&checkout=success`)), { operationId: id, checkout: 'success' });
   assert.deepEqual(plain(rules.parsePaymentReturn('service-provider:///payment-return?checkout=cancel')), { operationId: null, checkout: 'cancel' });
   assert.deepEqual(plain(rules.parsePaymentReturn('service-provider://payment-return?operationId=../../x&checkout=paid')), { operationId: null, checkout: null }, 'Only a well-formed ID is kept');
-  for (const url of ['service-provider://billing?operationId=' + id, 'https://evil.example/payment-return', 'not a url', '', null]) {
+  for (const url of ['service-provider://billing?operationId=' + id, 'https://evil.example/payment-return', 'other-app://payment-return?operationId=' + id, 'not a url', '', null]) {
     assert.equal(rules.parsePaymentReturn(url), null, String(url));
   }
   nextSession = { type: 'success', url: `service-provider://payment-return?operationId=${id}&checkout=success` };
   assert.deepEqual(plain(await flow.openPaymentPage('https://checkout.stripe.com/c/pay/cs_test_2')), { operationId: id, checkout: 'success' });
   nextSession = { type: 'dismiss' };
-});
-
-test('a card with the same brand, last 4 and expiry as another is flagged as a copy', () => {
-  const card = (id, extra = {}) => ({ id, brand: 'visa', last4: '4242', expMonth: 4, expYear: 2030, isDefault: false, ...extra });
-  assert.deepEqual([...rules.duplicateCardIds([card('a'), card('b', { isDefault: true }), card('c', { brand: 'VISA' })])].sort(), ['a', 'c'], 'The default is kept as the original');
-  assert.deepEqual([...rules.duplicateCardIds([card('a'), card('b')])], ['b'], 'Otherwise the first listed is the original');
-  assert.deepEqual([...rules.duplicateCardIds([card('a'), card('b', { last4: '1111' }), card('c', { expYear: 2031 })])], [], 'Different cards are never flagged');
 });

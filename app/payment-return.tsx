@@ -1,6 +1,7 @@
 import { ThemedView } from "@/components/ThemedView";
-import { parsePaymentReturn } from "@/utility/paymentRules";
-import * as Linking from "expo-linking";
+import { listPendingOperations } from "@/services/paymentFlow";
+import { useAuthStore } from "@/stores/authStore";
+import { APP_SCHEME, PAYMENT_RETURN_PATH, parsePaymentReturn } from "@/utility/paymentRules";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect } from "react";
 import { StyleSheet } from "react-native";
@@ -14,16 +15,27 @@ import { StyleSheet } from "react-native";
 export default function PaymentReturnScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ operationId?: string; checkout?: string }>();
+  const userId = useAuthStore((state) => state.user?.id ?? null);
 
   useEffect(() => {
-    const returned = parsePaymentReturn(Linking.createURL("payment-return", { queryParams: params }));
+    // Re-check the values the router passed, exactly as the return link is checked.
+    const query = new URLSearchParams();
+    if (typeof params.operationId === "string") query.set("operationId", params.operationId);
+    if (typeof params.checkout === "string") query.set("checkout", params.checkout);
+    const returned = parsePaymentReturn(`${APP_SCHEME}://${PAYMENT_RETURN_PATH}?${query.toString()}`);
     if (router.canGoBack()) {
       router.back();
-    } else {
-      router.replace(returned?.operationId
-        ? { pathname: "/(dashboard)/(menu)/billing", params: { operationId: returned.operationId } }
-        : "/(dashboard)/(menu)/billing");
+      return;
     }
+    // Opened from outside (app was closed): resume only a payment this account started here.
+    void (async () => {
+      const pending = userId ? await listPendingOperations(userId).catch(() => []) : [];
+      const operationId = returned?.operationId ?? null;
+      const ours = !!operationId && pending.some((item) => item.operationId === operationId);
+      router.replace(ours && operationId
+        ? { pathname: "/(dashboard)/(menu)/billing", params: { operationId } }
+        : "/(dashboard)/(menu)/billing");
+    })();
     // Run once, on arrival.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

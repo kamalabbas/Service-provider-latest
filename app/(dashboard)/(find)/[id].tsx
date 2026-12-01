@@ -1,3 +1,4 @@
+import { ServiceReviews } from "@/components/review/ServiceReviews";
 import { StarRating } from "@/components/review/StarRating";
 import { ThemedText } from "@/components/ThemedText";
 import { Avatar } from "@/components/ui/Avatar";
@@ -55,6 +56,8 @@ export default function DiscoveredServiceScreen() {
           </View>
         </View>
       </ListSection>
+
+      <ServiceReviews serviceId={service.id} />
 
       <ListSection title="About">
         <ListRow icon="construct-outline" title="Occupation" subtitle={service.occupationName} />

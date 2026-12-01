@@ -68,7 +68,31 @@ export interface ServiceSearchFilters {
   occupationCode?: string;
 }
 
+/** Guide 27: one written review of the provider, from a rated inspection. */
+export interface ServiceReview {
+  id: number;
+  /** Integer 1–5. */
+  score: number;
+  /** Plain text; null for a score-only review. */
+  note?: string | null;
+  ratedAtUtc: string;
+  /** The listing the inspection was for (reviews cover all the provider's listings). */
+  serviceTitle: string;
+  /** Normally first name and last initial; shown as returned. */
+  reviewerName: string;
+}
+
+/** A page of reviews plus totals for all the provider's visible reviews (not just this page). */
+export interface ServiceReviewPage extends ApiPage<ServiceReview> {
+  /** null when there are no visible reviews. */
+  providerAverageRating: number | null;
+  providerRatingCount: number;
+  /** Keyed "1" to "5". */
+  ratingCounts: Record<string, number>;
+}
+
 export type ServiceListingResponse = ApiResponse<ServiceListing>;
 export type ServiceListingListResponse = ApiResponse<ServiceListing[]>;
 export type DiscoveredServiceResponse = ApiResponse<DiscoveredService>;
 export type ServiceSearchResponse = ApiResponse<ApiPage<DiscoveredService>>;
+export type ServiceReviewPageResponse = ApiResponse<ServiceReviewPage>;

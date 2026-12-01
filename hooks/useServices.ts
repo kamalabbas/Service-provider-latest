@@ -8,6 +8,7 @@ import {
   archiveMyService,
   createMyService,
   getDiscoveredService,
+  getServiceReviews,
   getMyService,
   getMyServices,
   searchServices,
@@ -79,6 +80,18 @@ export function useServiceSearch(filters: ServiceSearchFilters | null) {
     getNextPageParam: (last, _pages, page) => (last.data?.hasMore ? page + 1 : undefined),
     enabled: filters !== null && canViewServices(user),
     select: (data) => data.pages.flatMap((page) => page.data?.items ?? []),
+  });
+}
+
+/** Guide 27: the provider's written reviews for a discovered service, 10 per page. */
+export function useServiceReviews(serviceId: number) {
+  const user = useAuthStore((state) => state.user);
+  return useInfiniteQuery({
+    queryKey: [...serviceKeys.discovered(user?.id ?? null, serviceId), "reviews"] as const,
+    queryFn: ({ pageParam, signal }) => getServiceReviews(serviceId, pageParam, 10, signal),
+    initialPageParam: 1,
+    getNextPageParam: (last, _pages, page) => (last.data?.hasMore ? page + 1 : undefined),
+    enabled: canViewServices(user) && Number.isSafeInteger(serviceId) && serviceId > 0,
   });
 }
 
