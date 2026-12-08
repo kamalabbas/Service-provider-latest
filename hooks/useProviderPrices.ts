@@ -27,9 +27,10 @@ import {
   listCurrentProviderPrices,
   listMyPriceItemRequests,
   listMyProviderPrices,
+  confirmProviderPriceDraft,
+  listProviderPriceDrafts,
   restoreProviderPrice,
-  submitProviderPrice,
-  updateProviderPrice,
+  saveProviderPriceDraft,
   withdrawProviderPrice,
 } from "@/services/providerPriceService";
 import { useAuthStore } from "@/stores/authStore";
@@ -45,6 +46,7 @@ export const providerPriceKeys = {
   mine: (accountId: string | null, filters: ProviderPriceFilters) => [...providerPriceKeys.all(accountId), "mine", filters] as const,
   available: (accountId: string | null) => [...providerPriceKeys.all(accountId), "available"] as const,
   current: (accountId: string | null) => [...providerPriceKeys.all(accountId), "current"] as const,
+  drafts: (accountId: string | null) => [...providerPriceKeys.all(accountId), "drafts"] as const,
   detail: (accountId: string | null, id: number) => [...providerPriceKeys.all(accountId), "detail", id] as const,
   requests: (accountId: string | null, filters: PriceItemRequestFilters) => [...providerPriceKeys.all(accountId), "requests", filters] as const,
   request: (accountId: string | null, id: number) => [...providerPriceKeys.all(accountId), "request", id] as const,
@@ -121,13 +123,28 @@ export function useProviderPriceHistory(id: number | null) {
   });
 }
 
-/** Refetches after every write, including conflicts (another change may have landed). */
+/** Guide 28: this UTC year's open drafts (private until confirmed). */
+export function useProviderPriceDrafts(enabled = true) {
+  const user = useAuthStore((state) => state.user);
+  return useInfiniteQuery({
+    queryKey: providerPriceKeys.drafts(user?.id ?? null),
+    queryFn: ({ pageParam, signal }) => listProviderPriceDrafts(pageParam, PAGE_SIZE, signal),
+    ...pages,
+    enabled: enabled && canViewProviderPrices(user),
+    select: (data) => data.pages.flatMap((page) => page.data?.items ?? []),
+  });
+}
+
+/**
+ * Refetches after every write, including refusals: a stale confirm or a used yearly slot means
+ * the draft or the item changed, so the trader reviews the fresh state.
+ */
 export function useProviderPriceActions() {
   const refresh = useRefreshPrices();
   const onSettled = () => { refresh(); };
   return {
-    submit: useMutation({ mutationFn: (body: SubmitProviderPriceRequest) => submitProviderPrice(body), onSettled }),
-    update: useMutation({ mutationFn: ({ id, price }: { id: number; price: number }) => updateProviderPrice(id, { price }), onSettled }),
+    saveDraft: useMutation({ mutationFn: (body: SubmitProviderPriceRequest) => saveProviderPriceDraft(body), onSettled }),
+    confirmDraft: useMutation({ mutationFn: ({ id, price }: { id: number; price: number }) => confirmProviderPriceDraft(id, { price }), onSettled }),
     withdraw: useMutation({ mutationFn: (id: number) => withdrawProviderPrice(id), onSettled }),
     restore: useMutation({ mutationFn: ({ id, price }: { id: number; price: number }) => restoreProviderPrice(id, { price }), onSettled }),
   };

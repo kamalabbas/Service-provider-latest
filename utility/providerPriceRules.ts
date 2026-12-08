@@ -23,14 +23,18 @@ export const isLatestRow = (row: Pick<ProviderPrice, "id" | "businessId" | "item
   !rows.some((other) => other.id !== row.id && other.businessId === row.businessId && other.itemId === row.itemId && other.calendarYear > row.calendarYear);
 
 export interface ProviderPriceActions {
+  /** A confirmed amount is never edited by the trader (guide 28 has no member PUT). */
   edit: boolean;
   withdraw: boolean;
+  /** Only with the original confirmed amount. */
   restore: boolean;
 }
 
 /**
- * A trader sets each item's price once per calendar year. After that it's fixed until 1 January:
- * no changes and no restoring with a new price. Only a retired item's price can be withdrawn.
+ * Guide 28: one confirmed price per business, item and UTC year. A confirmed amount is locked.
+ * The latest confirmed price can be withdrawn (published or retired item); it keeps the yearly
+ * slot. This year's withdrawn price of a still-published item can be restored at its original
+ * amount. The server makes the final call.
  */
 export function providerPriceActions(
   row: ProviderPrice,
@@ -43,15 +47,18 @@ export function providerPriceActions(
   const eligible = owner && !row.businessArchivedAtUtc && !!userTypeCode && PROVIDER_USER_TYPES.includes(userTypeCode);
   const current = row.calendarYear === currentUtcYear(now);
   const withdrawn = !!row.withdrawnAtUtc;
-  const retired = row.itemStatus === "retired";
   return {
     edit: false,
-    restore: false,
-    withdraw: eligible && retired && !withdrawn && (current || isLatestRow(row, rows)) && can(user, ["prices.delete"]),
+    withdraw: eligible && !withdrawn && isLatestRow(row, rows) && can(user, ["prices.delete"]),
+    restore: eligible && withdrawn && current && row.itemStatus === "published" && can(user, ["prices.manage"]),
   };
 }
 
-/** True when this item already has a price (set or withdrawn) for the current year: it's locked. */
+/** The open draft for an item, if any (one per business, item and year). */
+export const draftForItem = <T extends { itemId: number }>(drafts: readonly T[], itemId: number) =>
+  drafts.find((draft) => draft.itemId === itemId) ?? null;
+
+/** True when this item has a confirmed price (live or withdrawn) for the current UTC year: it's locked. */
 export const isSetThisYear = (row: { submissionId?: number | null; calendarYear?: number | null }, now = Date.now()) =>
   !!row.submissionId && row.calendarYear === currentUtcYear(now);
 

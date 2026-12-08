@@ -1,9 +1,9 @@
 import type { PaymentAccount, PaymentOperation, PaymentPlan, PaymentSubscription, PlanCode } from "@/interfaces/payment.interface";
 
-/** Integer cents to "$5.00" (AUD, Australian format on every phone); zero and refunds display too. */
+/** Integer cents to "AUD 5.00" (guide 28: show the currency code, Australian format on every phone); zero and refunds display too. */
 export function formatMinor(amountMinor: number | null | undefined, currency = "AUD", locale = "en-AU"): string {
   if (amountMinor == null || !Number.isSafeInteger(amountMinor)) return "—";
-  return new Intl.NumberFormat(locale, { style: "currency", currency: currency.toUpperCase() || "AUD" }).format(amountMinor / 100);
+  return new Intl.NumberFormat(locale, { style: "currency", currency: currency.toUpperCase() || "AUD", currencyDisplay: "code" }).format(amountMinor / 100);
 }
 
 // Card details are only typed on Stripe's own pages. Anything else is refused, so a tampered

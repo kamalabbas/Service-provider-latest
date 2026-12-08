@@ -159,8 +159,8 @@ test('money in cents: formatted as AUD including zero', () => {
   assert.match(rules.formatMinor(500), /5\.00/);
   assert.match(rules.formatMinor(0), /0\.00/);
   assert.equal(rules.formatMinor(null), '—');
-  // AUD shows as a plain $ on every phone, never A$.
-  assert.equal(rules.formatMinor(5000, 'AUD'), '$50.00');
+  // Guide 28: money shows with the code AUD, the same on every phone.
+  assert.equal(rules.formatMinor(5000, 'AUD').replace(/\s/g, ' '), 'AUD 50.00');
 });
 
 const plan = (code, overrides = {}) => ({ code, name: code, description: '', isAvailable: true, isEligible: true,

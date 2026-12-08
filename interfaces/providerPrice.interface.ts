@@ -39,7 +39,7 @@ export interface SubmitProviderPriceRequest {
   price: number;
 }
 
-/** Edit (current year) or restore (current-year withdrawn row, with a new valid price). */
+/** Admin edit, or a member restore (current-year withdrawn row, with its original confirmed amount). */
 export interface ChangeProviderPriceRequest {
   price: number;
 }
@@ -130,7 +130,29 @@ export interface PriceRange {
 }
 
 /** Items this business can price; unlike the Global list, these include Guide and Min/Max. */
-export type AvailablePriceItem = PriceCatalogueItem & PriceRange & { guidePrice: number };
+export type AvailablePriceItem = PriceCatalogueItem & PriceRange & { guidePrice: number; sku?: string | null };
+
+/**
+ * Guide 28: a private, unconfirmed price for one item this UTC year. Saving again replaces the
+ * amount; it doesn't change the current price, the guide or the average until it's confirmed.
+ */
+export interface ProviderPriceDraft {
+  id: number;
+  itemId: number;
+  itemName: string;
+  sku?: string | null;
+  calendarYear: number;
+  currencyCode: string;
+  price: number;
+}
+
+/** The exact amount the trader just reviewed; a stale amount is refused. */
+export interface ConfirmPriceDraftRequest {
+  price: number;
+}
+
+export type ProviderPriceDraftResponse = ApiResponse<ProviderPriceDraft>;
+export type ProviderPriceDraftPageResponse = ApiResponse<ApiPage<ProviderPriceDraft>>;
 
 /**
  * Guide 22: one row per published item matching the business's active services. `id` is the

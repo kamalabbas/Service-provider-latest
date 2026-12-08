@@ -43,28 +43,33 @@ const plain = value => JSON.parse(JSON.stringify(value));
 
 test.beforeEach(() => { calls.length = 0; });
 
-test('member price routes: no year in the body; PUT edits; withdraw and restore', async () => {
+test('member price routes: drafts are saved, listed and confirmed; no member PUT; withdraw and restore', async () => {
   await service.listMyProviderPrices();
   await service.listMyProviderPrices({ businessId: 3, itemId: 8, year: 2030, includeArchived: false, includeWithdrawn: false }, 2);
   await service.listAvailablePriceItems();
   await service.getProviderPrice(5);
   await service.getProviderPriceHistory(5);
-  await service.submitProviderPrice({ itemId: 8, price: 1150.5 });
-  await service.updateProviderPrice(5, { price: 1200 });
+  await service.saveProviderPriceDraft({ itemId: 8, price: 1150.5 });
+  await service.listProviderPriceDrafts();
+  await service.confirmProviderPriceDraft(31, { price: 1150.5 });
   await service.withdrawProviderPrice(5);
   await service.restoreProviderPrice(5, { price: 1100 });
   assert.deepEqual(plain(calls).map(call => `${call.method} ${call.url}`), [
     'get /api/provider-prices/me', 'get /api/provider-prices/me', 'get /api/provider-prices/available-items',
     'get /api/provider-prices/5', 'get /api/provider-prices/5/history', 'post /api/provider-prices',
-    'put /api/provider-prices/5', 'post /api/provider-prices/5/withdraw', 'post /api/provider-prices/5/restore',
+    'get /api/provider-prices/drafts', 'post /api/provider-prices/drafts/31/confirm',
+    'post /api/provider-prices/5/withdraw', 'post /api/provider-prices/5/restore',
   ]);
   assert.deepEqual(plain(calls[0].params), { page: 1, pageSize: 20 }, 'Server defaults include archived and withdrawn');
   assert.deepEqual(plain(calls[1].params), { businessId: 3, itemId: 8, year: 2030, includeArchived: false, includeWithdrawn: false, page: 2, pageSize: 20 });
-  assert.deepEqual(plain(calls[5].body), { itemId: 8, price: 1150.5 });
-  assert.deepEqual(plain(calls[6].body), { price: 1200 });
-  assert.equal(calls[7].body, undefined);
-  assert.deepEqual(plain(calls[8].body), { price: 1100 });
-  assert.throws(() => service.submitProviderPrice({ itemId: 8, price: 10.005 }), /two decimal places/);
+  assert.deepEqual(plain(calls[5].body), { itemId: 8, price: 1150.5 }, 'Saving a draft sends no year');
+  assert.deepEqual(plain(calls[6].params), { page: 1, pageSize: 20 });
+  assert.deepEqual(plain(calls[7].body), { price: 1150.5 }, 'Confirm sends the reviewed amount');
+  assert.equal(calls[8].body, undefined);
+  assert.deepEqual(plain(calls[9].body), { price: 1100 });
+  assert.equal(service.updateProviderPrice, undefined, 'No member route edits a confirmed price');
+  assert.throws(() => service.saveProviderPriceDraft({ itemId: 8, price: 10.005 }), /two decimal places/);
+  assert.throws(() => service.confirmProviderPriceDraft(0, { price: 10 }));
   assert.throws(() => service.listMyProviderPrices({ year: 2019 }), /2020 to 9999/);
 });
 
@@ -107,27 +112,31 @@ const row = overrides => ({
 });
 const actions = (target, rows = [target], user = owner(), type = 'tradeperson') => plain(rules.providerPriceActions(target, rows, user, type, now));
 
-test('a price is set once a year: no changes or restores, and only retired items can be withdrawn', () => {
+test('one confirmed price a year: locked, latest can be withdrawn, restore only this year at the original amount', () => {
   assert.equal(rules.currentUtcYear(now), 2030);
-  assert.deepEqual(actions(row()), { edit: false, restore: false, withdraw: false }, "This year's price is locked");
-  assert.deepEqual(actions(row({ withdrawnAtUtc: '2030-05-01T00:00:00Z' })), { edit: false, restore: false, withdraw: false }, "A withdrawn price can't be set again this year");
-  const older = row({ id: 2, calendarYear: 2029, itemStatus: 'retired' });
-  assert.deepEqual(actions(older, [older]), { edit: false, restore: false, withdraw: true }, 'Latest older row of a retired item');
-  assert.deepEqual(actions(older, [older, row({ id: 3, calendarYear: 2030, itemStatus: 'retired' })]), { edit: false, restore: false, withdraw: false }, 'Superseded by a newer year');
+  assert.deepEqual(actions(row()), { edit: false, withdraw: true, restore: false }, "This year's confirmed price is locked but can be withdrawn");
+  assert.deepEqual(actions(row({ withdrawnAtUtc: '2030-05-01T00:00:00Z' })), { edit: false, withdraw: false, restore: true }, "This year's withdrawn price can be restored");
+  assert.deepEqual(actions(row({ withdrawnAtUtc: '2030-05-01T00:00:00Z', itemStatus: 'retired' })), { edit: false, withdraw: false, restore: false }, 'A retired item cannot be restored');
+  const older = row({ id: 2, calendarYear: 2029 });
+  assert.deepEqual(actions(older, [older]), { edit: false, withdraw: true, restore: false }, "Last year's price is still the latest");
+  assert.deepEqual(actions(older, [older, row({ id: 3, calendarYear: 2030 })]), { edit: false, withdraw: false, restore: false }, 'Superseded by a newer year');
+  assert.deepEqual(actions(row({ id: 4, calendarYear: 2029, withdrawnAtUtc: '2029-12-01T00:00:00Z' })), { edit: false, withdraw: false, restore: false }, 'Older rows cannot be restored');
   assert.equal(rules.isSetThisYear({ submissionId: 5, calendarYear: 2030 }, now), true);
   assert.equal(rules.isSetThisYear({ submissionId: 5, calendarYear: 2029 }, now), false, "Last year's price: this year's can be set");
   assert.equal(rules.isSetThisYear({ submissionId: null, calendarYear: null }, now), false, 'Guide price only');
   assert.equal(rules.nextPriceChangeDate(now), '1 January 2031');
-  assert.deepEqual(actions(row({ id: 4, calendarYear: 2029, withdrawnAtUtc: '2029-12-01T00:00:00Z' })), { edit: false, restore: false, withdraw: false }, 'Older rows cannot be restored');
+  const drafts = [{ id: 31, itemId: 8, price: 120 }, { id: 32, itemId: 9, price: 80 }];
+  assert.equal(rules.draftForItem(drafts, 9).id, 32);
+  assert.equal(rules.draftForItem(drafts, 10), null);
 });
 
-test('retired items allow withdrawal only; archived history and ineligible providers are read-only', () => {
-  assert.deepEqual(actions(row({ itemStatus: 'retired' })), { edit: false, restore: false, withdraw: true });
-  assert.deepEqual(actions(row({ itemStatus: 'retired', withdrawnAtUtc: '2030-05-01T00:00:00Z' })), { edit: false, restore: false, withdraw: false });
-  assert.deepEqual(actions(row({ businessArchivedAtUtc: '2030-05-01T00:00:00Z' })), { edit: false, restore: false, withdraw: false });
-  assert.deepEqual(actions(row(), [row()], owner(), 'individual'), { edit: false, restore: false, withdraw: false }, 'View is not eligibility');
-  assert.deepEqual(actions(row({ itemStatus: 'retired' }), [row({ itemStatus: 'retired' })], owner(['prices.view', 'prices.delete'])), { edit: false, restore: false, withdraw: true });
-  assert.deepEqual(actions(row(), [row()], { ...owner(), id: '99' }), { edit: false, restore: false, withdraw: false });
+test('archived history and ineligible providers are read-only; withdraw and restore need their permissions', () => {
+  assert.deepEqual(actions(row({ itemStatus: 'retired' })), { edit: false, withdraw: true, restore: false }, 'A retired item can still be withdrawn');
+  assert.deepEqual(actions(row({ businessArchivedAtUtc: '2030-05-01T00:00:00Z' })), { edit: false, withdraw: false, restore: false });
+  assert.deepEqual(actions(row(), [row()], owner(), 'individual'), { edit: false, withdraw: false, restore: false }, 'View is not eligibility');
+  assert.deepEqual(actions(row(), [row()], owner(['prices.view', 'prices.manage'])), { edit: false, withdraw: false, restore: false }, 'Withdraw needs prices.delete');
+  assert.deepEqual(actions(row({ withdrawnAtUtc: '2030-05-01T00:00:00Z' }), undefined, owner(['prices.view', 'prices.delete'])), { edit: false, withdraw: false, restore: false }, 'Restore needs prices.manage');
+  assert.deepEqual(actions(row(), [row()], { ...owner(), id: '99' }), { edit: false, withdraw: false, restore: false });
   assert.equal(rules.canWriteProviderPrices(owner(), 'tradeperson'), true);
   assert.equal(rules.canWriteProviderPrices(owner(['prices.view']), 'tradeperson'), false);
   assert.equal(access.canViewProviderPrices(owner(['prices.view'])), true);

@@ -4,7 +4,10 @@ import {
   AvailablePriceItemPageResponse,
   ProviderCurrentPricePageResponse,
   ChangeProviderPriceRequest,
+  ConfirmPriceDraftRequest,
   CreatePriceItemRequest,
+  ProviderPriceDraftPageResponse,
+  ProviderPriceDraftResponse,
   PriceItemRequestEventPageResponse,
   PriceItemRequestFilters,
   PriceItemRequestPageResponse,
@@ -72,18 +75,26 @@ export const getProviderPrice = (id: number, signal?: AbortSignal) =>
 export const getProviderPriceHistory = (id: number, page = 1, pageSize = 20, signal?: AbortSignal) =>
   getData<ProviderPriceEventPageResponse>(path(id, "/history"), { params: pageParams(page, pageSize), signal });
 
-/** Creates the current year's row; a second POST for the same item and year is rejected. */
-export const submitProviderPrice = (body: SubmitProviderPriceRequest) =>
-  postData<SubmitProviderPriceRequest, ProviderPriceResponse>("/api/provider-prices", { itemId: requireDatabaseId(body.itemId), price: aud(body.price) });
+/**
+ * Guide 28: saves (or replaces) this UTC year's private draft for the item. It goes live only when
+ * confirmed. There's no member route to change a confirmed price.
+ */
+export const saveProviderPriceDraft = (body: SubmitProviderPriceRequest) =>
+  postData<SubmitProviderPriceRequest, ProviderPriceDraftResponse>("/api/provider-prices", { itemId: requireDatabaseId(body.itemId), price: aud(body.price) });
 
-/** Current-year rows only. */
-export const updateProviderPrice = (id: number, body: ChangeProviderPriceRequest) =>
-  putData<ChangeProviderPriceRequest, ProviderPriceResponse>(path(id), { price: aud(body.price) });
+/** Open drafts for the active business, current UTC year. */
+export const listProviderPriceDrafts = (page = 1, pageSize = 20, signal?: AbortSignal) =>
+  getData<ProviderPriceDraftPageResponse>("/api/provider-prices/drafts", { params: pageParams(page, pageSize), signal });
 
+/** Confirms one draft at the amount the trader reviewed; returns the confirmed (locked) price. */
+export const confirmProviderPriceDraft = (draftId: number, body: ConfirmPriceDraftRequest) =>
+  postData<ConfirmPriceDraftRequest, ProviderPriceResponse>(`/api/provider-prices/drafts/${requireDatabaseId(draftId)}/confirm`, { price: aud(body.price) });
+
+/** The latest confirmed price; it keeps its yearly slot. */
 export const withdrawProviderPrice = (id: number) =>
   postData<undefined, ProviderPriceResponse>(path(id, "/withdraw"), undefined);
 
-/** Current-year withdrawn rows only, with a new currently valid price. */
+/** Current-year withdrawn rows of a published item, with the original confirmed amount. */
 export const restoreProviderPrice = (id: number, body: ChangeProviderPriceRequest) =>
   postData<ChangeProviderPriceRequest, ProviderPriceResponse>(path(id, "/restore"), { price: aud(body.price) });
 

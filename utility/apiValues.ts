@@ -30,7 +30,7 @@ export function centsToAud(cents: number): number {
 }
 
 export function formatAud(amount: string | number, locale = 'en-AU'): string {
-  return new Intl.NumberFormat(locale, { style: 'currency', currency: 'AUD' }).format(centsToAud(audToCents(amount)));
+  return new Intl.NumberFormat(locale, { style: 'currency', currency: 'AUD', currencyDisplay: 'code' }).format(centsToAud(audToCents(amount)));
 }
 
 export function toUtcTimestamp(value: Date | string): string {

@@ -16,13 +16,15 @@ type PriceInputModalProps = {
   /** The item's current range; null when it can't be loaded (the server still checks). */
   item: PriceRange | null;
   initialPrice?: number | null;
+  /** Defaults to the draft explanation: saving doesn't change the live price. */
+  message?: string;
   isLoading: boolean;
   onConfirm: (price: number) => void;
   onCancel: () => void;
 };
 
 // Guide 14: enter an AUD price, checked against the item's current range before sending.
-export function PriceInputModal({ visible, title, confirmLabel, item, initialPrice, isLoading, onConfirm, onCancel }: PriceInputModalProps) {
+export function PriceInputModal({ visible, title, confirmLabel, item, initialPrice, message, isLoading, onConfirm, onCancel }: PriceInputModalProps) {
   const [value, setValue] = useState("");
   const [error, setError] = useState<string>();
   const tileBackground = useThemeColor({}, "muted");
@@ -60,7 +62,7 @@ export function PriceInputModal({ visible, title, confirmLabel, item, initialPri
       visible={visible}
       icon="pricetag-outline"
       title={title}
-      message={`You can set this price once a year. After you save it, it can't be changed until ${nextPriceChangeDate()}.`}
+      message={message ?? `A draft is private and doesn't change your price. You can edit it as often as you like, then confirm it. Once confirmed, it's fixed until ${nextPriceChangeDate()}.`}
       confirmLabel={confirmLabel}
       isLoading={isLoading}
       onConfirm={confirm}

@@ -2,8 +2,10 @@
 
 > **Update 2026-12-01:** requests 1 (return to the app), 2 (public reviews) and 3 (already-saved
 > cards) shipped in guide 27 (migration V045, `docs/2026-12-01-brd/`), and the app now uses them.
-> Request 4 (yearly price lock on the server) is still open. Request 5 (draft prices) was added on
-> 2026-12-01.
+> **Update 2026-12-08:** requests 4 (yearly price lock) and 5 (draft prices) shipped in guide 28
+> (`docs/2026-12-08-brd/`), with some differences: refusals are `400 VALIDATION_FAILED`, drafts are
+> confirmed one at a time and can't be deleted, out-of-range drafts are refused, and any latest price
+> can be withdrawn. The app follows guide 28. Nothing in this file is open now.
 
 Backend changes the app has asked for.
 
