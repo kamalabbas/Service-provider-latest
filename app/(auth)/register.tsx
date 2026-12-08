@@ -22,7 +22,7 @@ const schema = yup
       .oneOf([yup.ref("password")], "Passwords must match")
       .required("Confirm your password"),
     // Required: the account can't be created without agreeing to the policies.
-    acceptPolicies: yup.boolean().oneOf([true], "Tick the box to agree to the Terms of Service and Privacy Policy.").required(),
+    acceptPolicies: yup.boolean().oneOf([true], "Tick the box to agree to the Terms and Conditions and Privacy Policy.").required(),
   })
   .required();
 

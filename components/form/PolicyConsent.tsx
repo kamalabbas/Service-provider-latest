@@ -28,13 +28,13 @@ export function PolicyConsent({ checked, onChange, error }: Props) {
         onPress={() => onChange(!checked)}
         accessibilityRole="checkbox"
         accessibilityState={{ checked }}
-        accessibilityLabel="I agree to the Terms of Service and Privacy Policy"
+        accessibilityLabel="I agree to the Terms and Conditions and Privacy Policy"
         style={[styles.row, { backgroundColor: surface, borderColor: error ? errorColor : checked ? tint : border }]}
       >
         <Ionicons name={checked ? "checkbox" : "square-outline"} size={24} color={checked ? tint : error ? errorColor : border} />
         <ThemedText type="callout" style={styles.text}>
           {"I agree to the "}
-          {link("Terms of Service", POLICY_LINKS.terms)}
+          {link("Terms and Conditions", POLICY_LINKS.terms)}
           {" and "}
           {link("Privacy Policy", POLICY_LINKS.privacy)}
           {"."}
