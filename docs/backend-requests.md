@@ -6,6 +6,7 @@
 > (`docs/2026-12-08-brd/`), with some differences: refusals are `400 VALIDATION_FAILED`, drafts are
 > confirmed one at a time and can't be deleted, out-of-range drafts are refused, and any latest price
 > can be withdrawn. The app follows guide 28. Request 6 (push pop-ups) is open.
+> **Update 2026-12-09:** request 7 (yearly plans through Apple and Google) is open and needed for launch.
 
 Backend changes the app has asked for.
 
@@ -147,3 +148,127 @@ the Firebase default, so pushes without a channel use it (from the next build).
 ```
 
 `priority: "high"` also stops Android from delaying the message while the phone is idle.
+
+## 7. Yearly plans through Apple and Google (needed for launch)
+
+**Why:** Apple and Google only accept the app if digital plans bought inside it are paid through
+their own in-app purchase. Guide 21 says App Store and Google Play verification is still pending;
+this is that work. Membership cards and inspection bookings stay on Stripe (physical goods and
+real-world services are allowed outside the stores).
+
+**Decisions already made:**
+
+- The app uses the free [`expo-iap`](https://github.com/hyochan/expo-iap) library (StoreKit 2 on
+  iPhone, Google Play Billing on Android). No RevenueCat, so the backend verifies purchases itself.
+- Both plans stay **one-year purchases with no automatic renewal**, as today: the customer buys again
+  when the year ends. There are **no upgrades**: a user (Price list) and a trader (Provider) are
+  separate accounts.
+
+### Store products
+
+The client creates the same product IDs in both stores:
+
+| Plan code | Product ID | Price | Apple type | Google type |
+|---|---|---|---|---|
+| `price_list` | `price_list_year` | about AUD 1 | Non-Renewing Subscription | One-time product (consumable) |
+| `provider` | `provider_year` | AUD 50 | Non-Renewing Subscription | One-time product (consumable) |
+
+Apple app: `com.kimzaster.serviceprovider`. Google app: `com.kimzaster.serviceprovider` (the test app
+`com.kimzaster.serviceprovider.dev` needs the same products if it should be testable).
+
+### 1. Plans list: add store prices
+
+`GET /api/payments/plans` already returns `prices[]` with `channel: "stripe"`. Please add one price
+per store for each plan:
+
+```json
+{ "id": 12, "channel": "app_store", "productId": "provider_year", "amountMinor": 5000, "currency": "AUD", "isPublished": true }
+{ "id": 13, "channel": "google_play", "productId": "provider_year", "amountMinor": 5000, "currency": "AUD", "isPublished": true }
+```
+
+`productId` is new. The app buys the published price for its platform and shows the price the store
+returns (stores localise prices), so `amountMinor` is for reference only.
+
+### 2. New endpoint: confirm a store purchase
+
+```
+POST /api/payments/store-purchases
+Bearer JWT; payments.manage
+```
+
+Request:
+
+```json
+{
+  "requestId": "uuid",
+  "platform": "ios" | "android",
+  "productId": "provider_year",
+  "transactionId": "2000000812345678",
+  "purchaseToken": "...",
+  "consentAccepted": true
+}
+```
+
+- **iPhone:** `transactionId` is the StoreKit 2 transaction ID; `purchaseToken` is the transaction's
+  signed JWS (`jwsRepresentation`) from expo-iap.
+- **Android:** `purchaseToken` is the Google Play purchase token; `transactionId` is the order ID
+  (`GPA.…`), for display only.
+
+What the backend does:
+
+1. **Verify with the store**, never trust the app:
+   - Apple: verify the JWS signature with Apple's root certificates (Apple's App Store Server
+     Library does this), or fetch the transaction with the App Store Server API
+     (`GET /inApps/v1/transactions/{transactionId}`). Check the bundle ID, product ID, that it isn't
+     revoked, and the environment (Sandbox for testers, Production for real buyers).
+   - Google: call the Google Play Developer API
+     `purchases.products.get(packageName, productId, purchaseToken)`. Check
+     `purchaseState = 0` (purchased) and the product ID. Test purchases have `purchaseType = 0`.
+2. **Check the account:** the plan matches the account type (`price_list` for users, `provider` for
+   traders), and the purchase isn't already used by another account.
+3. **Give one year of access** from the purchase time (or from the end of the current term, if the
+   customer buys during the last 30 days), on `channel` `app_store` or `google_play`, exactly as a
+   Stripe purchase does today.
+4. **Be idempotent:** the same `transactionId` / `purchaseToken` sent again (retry, app restart)
+   returns the same result and never adds a second year. The app re-sends any purchase it couldn't
+   confirm the next time it opens.
+
+Response: the same `PaymentOperation` shape the app already polls, settled straight away when
+possible:
+
+```json
+{ "id": "uuid", "status": "succeeded", "planCode": "provider", "accessEndsAtUtc": "2027-12-09T10:00:00Z" }
+```
+
+Errors the app shows to the customer: `400 STORE_PURCHASE_INVALID` (verification failed),
+`409 STORE_PURCHASE_USED` (already used by another account), `400 PLAN_NOT_ELIGIBLE` (wrong plan
+for the account type).
+
+**After a `succeeded` answer** the app finishes the purchase in the store (`finishTransaction`,
+which consumes it on Google). Google refunds purchases that aren't acknowledged within 3 days, so
+the app only finishes after the backend confirms.
+
+### 3. Refunds
+
+When Apple or Google refunds a purchase, remove that year of access:
+
+- Apple: App Store Server Notifications V2 (`REFUND` notification) to a new webhook URL that the
+  client enters in App Store Connect.
+- Google: Real-time developer notifications (Pub/Sub, voided purchase) or a daily call to the
+  Voided Purchases API.
+
+### 4. Settings the backend needs
+
+- Apple: issuer ID, key ID and the App Store Connect API private key (`.p8`), plus the bundle ID.
+- Google: a Google Cloud service account with access to the Play Console app (Play Developer API),
+  plus the package name.
+
+The client provides these. Keep them in the server's secret settings, never in the app.
+
+### What the app does (for reference)
+
+1. Billing on a phone shows the store price and a "Buy" button per plan; Stripe stays for cards and
+   inspection bookings.
+2. Tap Buy → the phone's own payment sheet (Face ID / fingerprint).
+3. The app sends the purchase to `POST /api/payments/store-purchases`, shows "Confirming your
+   purchase", then "All done" when the plan is active.
