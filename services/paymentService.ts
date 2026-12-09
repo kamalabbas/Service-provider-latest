@@ -9,6 +9,7 @@ import {
   PaymentPlanListResponse,
   PaymentTransactionPageResponse,
   SavedCardListResponse,
+  StorePurchaseRequest,
   SubscriptionPaymentRequest,
 } from "@/interfaces/payment.interface";
 import { pageParams } from "@/utility/apiTransport";
@@ -77,6 +78,24 @@ export const startSubscriptionCheckout = (body: SubscriptionPaymentRequest) =>
 /** Guide 23: upgrades Price list to Provider for the rest of the term (prorated; may succeed at once for free). */
 export const upgradeSubscriptionPlan = (body: Omit<SubscriptionPaymentRequest, "planCode">) =>
   postData<SubscriptionPaymentRequest, PaymentOperationResponse>("/api/payments/subscriptions/change", subscription({ ...body, planCode: "provider" }));
+
+/**
+ * Backend request 7: sends a plan bought through Apple or Google for the backend to verify with
+ * the store. The backend is idempotent per purchase, so a retry never adds a second year.
+ */
+export const confirmStorePurchase = (body: StorePurchaseRequest) => {
+  if (body.platform !== "ios" && body.platform !== "android") throw new Error("Store purchases need iOS or Android.");
+  if (!/^[A-Za-z0-9._]{1,100}$/.test(body.productId)) throw new Error("Unknown store product.");
+  if (!body.purchaseToken) throw new Error("The store didn't return the purchase.");
+  if (body.consentAccepted !== true) throw new Error("Agree to the payment before continuing.");
+  return postData<StorePurchaseRequest, PaymentOperationResponse>("/api/payments/store-purchases", {
+    ...base(body),
+    platform: body.platform,
+    productId: body.productId,
+    transactionId: body.transactionId || null,
+    purchaseToken: body.purchaseToken,
+  });
+};
 
 /**
  * Books an inspection. A free confirmation may fund it without charging (consent can be false);

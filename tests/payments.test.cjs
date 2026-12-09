@@ -229,6 +229,36 @@ test('provider price list: current route', async () => {
   assert.deepEqual(plain(calls[0].params), { page: 2, pageSize: 20 });
 });
 
+test('store plans (request 7): sold through the phone store once published, whole years only', () => {
+  const stored = (code, channel = 'google_play') => plan(code, { prices: [...plan(code).prices,
+    { id: 2, channel, productId: `${code}_year`, amountMinor: code === 'provider' ? 5000 : 100, currency: 'AUD', isPublished: true, createdAtUtc: 'x' }] });
+  assert.equal(rules.planSaleChannel([plan('provider')], 'android'), 'stripe', 'Stripe until the backend publishes store prices');
+  assert.equal(rules.planSaleChannel([stored('provider')], 'android'), 'google_play');
+  assert.equal(rules.planSaleChannel([stored('provider', 'app_store')], 'ios'), 'app_store');
+  assert.equal(rules.planSaleChannel([stored('provider')], 'ios'), 'stripe', 'Only the phone store');
+  assert.equal(rules.planSaleChannel([stored('provider')], 'web'), 'stripe');
+  assert.equal(rules.planProductId(stored('provider'), 'google_play'), 'provider_year');
+  assert.equal(rules.planProductId(stored('provider'), 'stripe'), null);
+  assert.equal(rules.planAction(stored('provider'), { subscription: null }, 'google_play'), 'subscribe');
+  assert.equal(rules.planAction(stored('provider'), sub({ channel: 'google_play', planCode: 'provider', canRenew: true }), 'google_play'), 'renew');
+  assert.equal(rules.planAction(stored('provider'), sub({ channel: 'google_play' }), 'google_play'), 'unavailable', 'No store upgrades');
+  assert.equal(rules.planAction(stored('price_list'), sub({ channel: 'google_play', planCode: 'provider', canRenew: true }), 'google_play'), 'unavailable', 'No prepaid lower plan');
+  assert.equal(rules.planAction(stored('provider'), sub({ planCode: 'provider', canRenew: true }), 'google_play'), 'unavailable', 'A Stripe term ends first');
+  assert.match(rules.renewalReminder(sub({ channel: 'google_play', canRenew: true }), 'android'), /Renew now/);
+  assert.equal(rules.renewalReminder(sub({ channel: 'google_play', canRenew: true }), 'ios'), null);
+  assert.match(rules.storePurchaseErrorMessage({ code: 'STORE_PURCHASE_USED' }), /another account/);
+  assert.match(rules.storePurchaseErrorMessage({}), /Don't buy again/);
+});
+
+test('store purchase confirmation: route, body and checks', async () => {
+  await service.confirmStorePurchase({ requestId: ID, consentAccepted: true, platform: 'android', productId: 'provider_year', transactionId: 'GPA.1', purchaseToken: 'token' });
+  assert.deepEqual(plain(calls), [{ method: 'post', url: '/api/payments/store-purchases',
+    body: { requestId: ID, consentAccepted: true, platform: 'android', productId: 'provider_year', transactionId: 'GPA.1', purchaseToken: 'token' } }]);
+  assert.throws(() => service.confirmStorePurchase({ requestId: ID, consentAccepted: true, platform: 'android', productId: 'provider_year', transactionId: null, purchaseToken: '' }), /didn't return/);
+  assert.throws(() => service.confirmStorePurchase({ requestId: ID, consentAccepted: true, platform: 'web', productId: 'provider_year', transactionId: null, purchaseToken: 't' }), /iOS or Android/);
+  assert.throws(() => service.confirmStorePurchase({ requestId: ID, consentAccepted: false, platform: 'ios', productId: 'provider_year', transactionId: null, purchaseToken: 't' }), /Agree/);
+});
+
 test('plans by member type: Price list for members, Provider for tradespeople; held plans stay visible', () => {
   const plans = [plan('price_list'), plan('provider')];
   const codes = list => plain(list).map(item => item.code);

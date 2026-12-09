@@ -104,9 +104,45 @@ export function operationView(operation: Pick<PaymentOperation, "status" | "refu
   }
 }
 
-/** The Stripe price shown for a plan; only published prices can be bought. */
+/** The price shown for a plan on a channel; only published prices can be bought. */
 export function planPrice(plan: Pick<PaymentPlan, "prices">, channel = "stripe") {
   return plan.prices.find((price) => price.channel === channel && price.isPublished) ?? null;
+}
+
+/** Backend request 7: plans are sold through the phone's own store. */
+export const STORE_CHANNELS: Record<string, string> = { ios: "app_store", android: "google_play" };
+
+export const CHANNEL_NAMES: Record<string, string> = { stripe: "card (Stripe)", app_store: "the App Store", google_play: "Google Play" };
+
+/**
+ * How plans are sold on this phone: through its store once the backend publishes a store price
+ * with a product ID, otherwise through Stripe (until request 7 is live).
+ */
+export function planSaleChannel(plans: readonly Pick<PaymentPlan, "prices">[], platform: string): string {
+  const store = STORE_CHANNELS[platform];
+  return store && plans.some((plan) => !!planPrice(plan, store)?.productId) ? store : "stripe";
+}
+
+/** Paid in the store, but our server hasn't confirmed it: it is re-sent automatically. */
+export const STORE_RETRY_MESSAGE = "Your payment went through, but we couldn't confirm it yet. Don't buy again: we'll keep trying each time you open the app.";
+
+/** Backend request 7 refusals, shown in Billing (the endpoint doesn't toast). */
+export function storePurchaseErrorMessage(error: { code?: string }): string {
+  switch (error.code) {
+    case "STORE_PURCHASE_INVALID":
+      return "The store couldn't verify this purchase. If you were charged, the store refunds unconfirmed purchases automatically, or contact support.";
+    case "STORE_PURCHASE_USED":
+      return "This purchase is already linked to another account. Contact support if you need help.";
+    case "PLAN_NOT_ELIGIBLE":
+      return "This plan isn't available for your account type. If you were charged, contact support.";
+    default:
+      return STORE_RETRY_MESSAGE;
+  }
+}
+
+/** The store product to buy for a plan on a store channel, or null. */
+export function planProductId(plan: Pick<PaymentPlan, "prices">, channel: string): string | null {
+  return channel === "stripe" ? null : planPrice(plan, channel)?.productId ?? null;
 }
 
 export const PLAN_RANK: Record<PlanCode, number> = { price_list: 1, provider: 2 };
@@ -121,11 +157,15 @@ export const PLAN_RANK: Record<PlanCode, number> = { price_list: 1, provider: 2 
  */
 export type PlanAction = "subscribe" | "renew" | "upgrade" | "next_year" | "current" | "prepaid" | "unavailable";
 
-export function planAction(plan: PaymentPlan, account: Pick<PaymentAccount, "subscription"> | null | undefined): PlanAction {
-  if (!plan.isAvailable || !plan.isEligible || !planPrice(plan)) return "unavailable";
+export function planAction(plan: PaymentPlan, account: Pick<PaymentAccount, "subscription"> | null | undefined, channel = "stripe"): PlanAction {
+  if (!plan.isAvailable || !plan.isEligible || !planPrice(plan, channel)) return "unavailable";
+  if (channel !== "stripe" && !planProductId(plan, channel)) return "unavailable";
   const current = activeSubscription(account?.subscription);
   if (!current) return "subscribe";
-  if (current.channel !== "stripe") return "unavailable";
+  // A term is renewed through the channel it was bought on; another one waits for it to end.
+  if (current.channel !== channel) return "unavailable";
+  // The stores sell whole years only: no prorated upgrades or prepaid lower plans.
+  if (channel !== "stripe" && current.planCode !== plan.code) return "unavailable";
   // One following term can be prepaid; once it is, nothing more can be bought ahead.
   if (current.upcomingPlanCode) return current.upcomingPlanCode === plan.code ? "prepaid" : "unavailable";
   if (current.planCode === plan.code) return current.canRenew ? "renew" : "current";
@@ -187,9 +227,10 @@ export function subscriptionSummary(subscription: PaymentSubscription, plans: re
 }
 
 /** A reminder when renewal is open and nothing is prepaid yet; null otherwise. */
-export function renewalReminder(account: Pick<PaymentAccount, "subscription"> | null | undefined): string | null {
+export function renewalReminder(account: Pick<PaymentAccount, "subscription"> | null | undefined, platform?: string): string | null {
   const term = activeSubscription(account?.subscription);
-  if (!term || !term.canRenew || term.upcomingPlanCode || term.channel !== "stripe") return null;
+  const renewable = term && (term.channel === "stripe" || (!!platform && term.channel === STORE_CHANNELS[platform]));
+  if (!term || !renewable || !term.canRenew || term.upcomingPlanCode) return null;
   const until = term.paidUntilUtc ? new Date(term.paidUntilUtc).toLocaleDateString() : "soon";
   return `Your plan ends on ${until}. Renew now to keep your benefits.`;
 }

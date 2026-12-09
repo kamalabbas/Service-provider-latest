@@ -1,6 +1,6 @@
 import type { PaymentOperation } from "@/interfaces/payment.interface";
 import type { ApiPage, ApiResponse } from "@/interfaces/serviceProviderApi.interface";
-import { toAppError } from "@/services/apiError";
+import { toAppError, type AppError } from "@/services/apiError";
 import { clearSubmit, forgetOperation, openPaymentPage, rememberOperation, requestIdFor } from "@/services/paymentFlow";
 import {
   getPaymentAccount,
@@ -13,8 +13,9 @@ import {
   removeSavedCard,
   setDefaultSavedCard,
 } from "@/services/paymentService";
+import { loadStorePrices, recoverStorePurchases, storeAvailable } from "@/services/storePurchases";
 import { useAuthStore } from "@/stores/authStore";
-import { canViewPayments } from "@/utility/access";
+import { canManagePayments, canViewPayments } from "@/utility/access";
 import { isOperationSettled } from "@/utility/paymentRules";
 import { createUuid } from "@/utility/uuid";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -123,6 +124,37 @@ export function usePaymentOperation(operationId: string | null) {
   return query;
 }
 
+/** The stores' own price text for plan products (backend request 7); empty until loaded. */
+export function useStorePrices(productIds: readonly string[]) {
+  const ids = [...productIds].sort();
+  return useQuery({
+    queryKey: ["store-prices", ...ids],
+    queryFn: () => loadStorePrices(ids),
+    enabled: ids.length > 0 && storeAvailable(),
+    staleTime: 60 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+/**
+ * Re-sends paid Apple/Google purchases the backend hasn't confirmed yet (the app closed or the
+ * network failed after paying) whenever the screen using it mounts or `trigger` changes.
+ */
+export function useStorePurchaseRecovery(trigger?: unknown) {
+  const queryClient = useQueryClient();
+  const user = useAuthStore((state) => state.user);
+  const accountId = user?.id ?? null;
+  const allowed = canManagePayments(user);
+  const recover = useCallback(async () => {
+    if (!accountId || !allowed) return 0;
+    const confirmed = await recoverStorePurchases(accountId);
+    if (confirmed) void queryClient.invalidateQueries({ queryKey: paymentKeys.all(accountId) });
+    return confirmed;
+  }, [accountId, allowed, queryClient]);
+  useEffect(() => { void recover(); }, [recover, trigger]);
+  return recover;
+}
+
 export interface PaymentFlowOptions {
   /** Groups request IDs: one unresolved submission per kind, e.g. "subscription". */
   kind: string;
@@ -130,6 +162,10 @@ export interface PaymentFlowOptions {
   label: string;
   /** Called once when the operation succeeds or fails for good. */
   onSettled?: (operation: PaymentOperation) => void;
+  /** For silent endpoints (no error toast): the flow error shown for the server's refusal. */
+  serverErrorMessage?: (error: AppError) => string;
+  /** Shown when the server didn't answer; defaults to "tap again, you won't be charged twice". */
+  uncertainMessage?: string;
 }
 
 /**
@@ -137,7 +173,7 @@ export interface PaymentFlowOptions {
  * operation, open Stripe when it needs action, and poll the verified outcome. Coming back
  * from Stripe is never treated as proof of payment.
  */
-export function usePaymentFlow({ kind, label, onSettled }: PaymentFlowOptions) {
+export function usePaymentFlow({ kind, label, onSettled, serverErrorMessage, uncertainMessage }: PaymentFlowOptions) {
   const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
   const accountId = user?.id ?? null;
@@ -189,12 +225,13 @@ export function usePaymentFlow({ kind, label, onSettled }: PaymentFlowOptions) {
       const uncertain = info.kind === "timeout" || info.kind === "network" || (isAxiosError(error) && !error.response);
       if (!uncertain) await clearSubmit(kind, accountId);
       setSubmitError(uncertain
-        ? "We couldn't confirm whether this went through. Tap the button again: you won't be charged twice."
-        : !isAxiosError(error) && error instanceof Error ? error.message : null);
+        ? uncertainMessage ?? "We couldn't confirm whether this went through. Tap the button again: you won't be charged twice."
+        : !isAxiosError(error) && error instanceof Error ? error.message
+        : serverErrorMessage?.(info) ?? null);
     } finally {
       setSubmitting(false);
     }
-  }, [accountId, kind, label, queryClient, submitting]);
+  }, [accountId, kind, label, queryClient, serverErrorMessage, submitting, uncertainMessage]);
 
   // Open Stripe automatically the first time an operation asks for it.
   useEffect(() => {

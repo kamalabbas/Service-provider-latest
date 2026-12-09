@@ -8,8 +8,10 @@ export type PlanCode = "price_list" | "provider";
 
 export interface PaymentPlanPrice {
   id: number;
-  /** e.g. "stripe"; App Store / Google Play channels are pending on the backend. */
+  /** "stripe", "app_store" or "google_play" (backend request 7). */
   channel: string;
+  /** The store's product ID for app_store / google_play prices, e.g. "provider_year". */
+  productId?: string | null;
   amountMinor: number;
   currency: string;
   isPublished: boolean;
@@ -99,6 +101,16 @@ export interface PaymentOperation {
 export interface PaymentOperationRequest {
   requestId: string;
   consentAccepted: boolean;
+}
+
+/** Backend request 7: a plan bought through Apple or Google, verified by the backend with the store. */
+export interface StorePurchaseRequest extends PaymentOperationRequest {
+  platform: "ios" | "android";
+  productId: string;
+  /** StoreKit transaction ID on iPhone; the Google order ID (GPA.…) on Android, for display only. */
+  transactionId: string | null;
+  /** The signed StoreKit transaction (JWS) on iPhone; the Google Play purchase token on Android. */
+  purchaseToken: string;
 }
 
 export interface SubscriptionPaymentRequest extends PaymentOperationRequest {

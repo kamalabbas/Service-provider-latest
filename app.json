@@ -31,6 +31,14 @@
       ],
       "expo-secure-store",
       [
+        "expo-iap",
+        {
+          "android": {
+            "store": "play"
+          }
+        }
+      ],
+      [
         "expo-notifications",
         {
           "defaultChannel": "default"

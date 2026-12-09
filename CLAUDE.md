@@ -38,6 +38,7 @@ npx expo export --platform android --output-dir <scratch dir>
 | Session (refresh, restore, logout) | `services/authSession.ts`, `hooks/useAuth.ts` |
 | Push and live updates (SignalR), event → query refetch, push-tap links | `services/pushNotifications.ts`, `services/liveNotifications.ts`, `utility/liveEvents.ts` |
 | Payments (guides 21/22): Stripe hosted pages, operation polling, request-ID reuse | `services/paymentService.ts`, `services/paymentFlow.ts`, `hooks/usePayments.ts` (`usePaymentFlow`), `utility/paymentRules.ts` |
+| Yearly plans through Apple / Google (expo-iap, backend request 7): buy, confirm, finish, re-send unfinished | `services/storePurchases.ts`, `useStorePrices` / `useStorePurchaseRecovery` in `hooks/usePayments.ts` |
 | Signed-in identity from JWT claims | `utility/accessToken.ts`, `interfaces/user.interface.ts` |
 | Permissions | `utility/permissions.ts`; per-guide gates in `utility/access.ts` |
 | Reference choices (regions, occupations, positions, licence types) | `hooks/useReferenceChoices.ts` + `utility/referenceOptions.ts` → `SelectInput` / `SelectMultiInput` |

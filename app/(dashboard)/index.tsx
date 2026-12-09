@@ -13,7 +13,7 @@ import { Radius, Shadow, Spacing } from "@/constants/Theme";
 import { useAnnouncements } from "@/hooks/useAnnouncements";
 import { useMyInspections } from "@/hooks/useInspections";
 import { useMyMember } from "@/hooks/useMembership";
-import { usePaymentAccount } from "@/hooks/usePayments";
+import { usePaymentAccount, useStorePurchaseRecovery } from "@/hooks/usePayments";
 import { useMyProfile } from "@/hooks/useProfile";
 import { useMyQuotes } from "@/hooks/useQuotes";
 import { useThemeColor } from "@/hooks/useThemeColor";
@@ -23,7 +23,7 @@ import { formatLocalTimestamp } from "@/utility/apiValues";
 import { renewalReminder } from "@/utility/paymentRules";
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, type ComponentProps } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 
 const RECENT = 3;
 
@@ -45,7 +45,9 @@ export default function HomeScreen() {
   const pendingInspections = useMyInspections({ status: "pending" });
   const pendingQuotes = useMyQuotes({ status: "pending" });
   const account = usePaymentAccount();
-  const reminder = renewalReminder(account.data);
+  const reminder = renewalReminder(account.data, Platform.OS);
+  // A plan paid in Apple/Google but not yet confirmed (app closed, no signal) is re-sent here.
+  useStorePurchaseRecovery();
   const recentInspections = useMyInspections({});
   const recentQuotes = useMyQuotes({});
   const announcements = useAnnouncements(RECENT);
