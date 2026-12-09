@@ -26,10 +26,12 @@ export function AuthLayout({ title, subtitle, footer, hasHeader = false, childre
     <View style={[styles.fill, { backgroundColor: background }]}>
     <KeyboardAwareScrollView
       style={styles.fill}
-      contentContainerStyle={[
+      // Flattened: on Android the library rebuilds paddingBottom from a plain object only, so an
+      // array would drop the safe-area padding and put the footer on the gesture bar.
+      contentContainerStyle={StyleSheet.flatten([
         styles.scroll,
         { paddingTop: (hasHeader ? 0 : insets.top) + Spacing.xl, paddingBottom: insets.bottom + Spacing.xl },
-      ]}
+      ])}
       keyboardShouldPersistTaps="handled"
       enableOnAndroid
       enableResetScrollToCoords={false}

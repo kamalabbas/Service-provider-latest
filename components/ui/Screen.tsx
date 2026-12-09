@@ -49,7 +49,8 @@ export function Screen({ title, subtitle, accessory, grouped = true, hasHeader =
         focused input into view instead. */}
     <KeyboardAwareScrollView
       style={styles.fill}
-      contentContainerStyle={[styles.content, { paddingTop: (hasHeader ? 0 : insets.top) + Spacing.lg }]}
+      // Flattened so Android keeps paddingBottom (the library reads it from a plain object only).
+      contentContainerStyle={StyleSheet.flatten([styles.content, { paddingTop: (hasHeader ? 0 : insets.top) + Spacing.lg }])}
       keyboardShouldPersistTaps="handled"
       enableOnAndroid
       enableResetScrollToCoords={false}
