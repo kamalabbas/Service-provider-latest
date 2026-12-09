@@ -11,7 +11,7 @@ import { Screen } from "@/components/ui/Screen";
 import { Radius, Spacing } from "@/constants/Theme";
 import { useBusinessAccess, useMyBusiness } from "@/hooks/useBusiness";
 import { useCardAllowances, useMyCardRequests } from "@/hooks/useCardRequests";
-import { useCard } from "@/hooks/useCards";
+import { useCard, useMyCards } from "@/hooks/useCards";
 import { useMyEmployees } from "@/hooks/useEmployees";
 import { usePaymentFlow } from "@/hooks/usePayments";
 import { useMyProfile } from "@/hooks/useProfile";
@@ -20,7 +20,7 @@ import { CardDeliveryAddress, CardReplacementReason } from "@/interfaces/cardReq
 import { mapApiValidation } from "@/services/apiError";
 import { startCardCheckout } from "@/services/cardRequestService";
 import { canViewEmployees } from "@/utility/access";
-import { REPLACEMENT_EFFECTS, REPLACEMENT_LABELS } from "@/utility/cardRules";
+import { REPLACEMENT_EFFECTS, REPLACEMENT_LABELS, currentCardFor } from "@/utility/cardRules";
 import { DELIVERY_FIELDS, canRequestEmployeeCard, canRequestPersonalCard, hasOpenCardRequest, profileDeliveryAddress } from "@/utility/cardRequestRules";
 import { employeeName } from "@/utility/employeeForm";
 import { formatMinor } from "@/utility/paymentRules";
@@ -48,6 +48,7 @@ export default function NewCardRequestScreen() {
   const previous = useCard(previousCardId);
   const isEmployee = params.kind === "employee" || previous.data?.subjectType === "employee";
   const employees = useMyEmployees({}, 100);
+  const cards = useMyCards({});
   const requests = useMyCardRequests(isEmployee ? { subjectType: "employee" } : { subjectType: "personal" });
   const [employeeId, setEmployeeId] = useState(params.employeeId ?? "");
   const [consent, setConsent] = useState(false);
@@ -55,7 +56,7 @@ export default function NewCardRequestScreen() {
 
   const flow = usePaymentFlow({ kind: "card-request", label: "Membership card" });
 
-  const loading = member.isLoading || profile.isLoading || allowances.isLoading || (previousCardId !== null && previous.isLoading) ||
+  const loading = member.isLoading || profile.isLoading || allowances.isLoading || (previousCardId !== null && previous.isLoading) || cards.isLoading || requests.isLoading ||
     (isEmployee && (business.isLoading || employees.isLoading));
   if (loading) return <Screen hasHeader><Loader visible overlay={false} message="Loading…" /></Screen>;
 
@@ -70,11 +71,38 @@ export default function NewCardRequestScreen() {
     return <Screen hasHeader><Notice tone="warning" message="Add your business first. Employee cards are for your active business's employees." /></Screen>;
   }
 
+  const cardList = cards.data ?? [];
+  const requestList = requests.data ?? [];
+  // A new card is only for someone with no current card and no open request; anyone who already
+  // has a card gets a replacement from that card instead.
+  const needsNewCard = (subjectId: number | null) =>
+    !currentCardFor(cardList, { employeeId: subjectId }) && !hasOpenCardRequest(requestList, { employeeId: subjectId });
   const activeEmployees = (employees.data ?? []).filter((employee) => !employee.archivedAtUtc);
+  const eligibleEmployees = activeEmployees.filter((employee) => needsNewCard(employee.id));
   const subjectEmployeeId = replacing ? previous.data!.employeeId ?? null : isEmployee ? positive(employeeId) : null;
   const selected = activeEmployees.find((employee) => employee.id === subjectEmployeeId) ?? null;
-  // A replacement supersedes the open card, so only new cards check for an open request.
-  const blocked = !replacing && hasOpenCardRequest(requests.data ?? [], { employeeId: isEmployee ? subjectEmployeeId : null });
+
+  // Personal: an existing card or open request means there's nothing new to request here.
+  const ownCard = !replacing && !isEmployee ? currentCardFor(cardList, {}) : null;
+  // Not once a payment has started: its own request would otherwise hide the result.
+  if (!replacing && !isEmployee && !flow.operationId && !flow.submitting && !needsNewCard(null)) {
+    return (
+      <Screen hasHeader title="My membership card">
+        <Notice tone="info" style={styles.spaced} message={ownCard
+          ? "You already have a membership card. If it's lost, damaged or expiring, request a replacement from the card."
+          : "You already have a card request in progress. You can follow it under Membership cards."} />
+        {ownCard ? (
+          <PrimaryButton title="Open my card" leftIcon="card-outline"
+            onPress={() => router.replace({ pathname: "/(dashboard)/(menu)/card", params: { id: String(ownCard.id) } })} />
+        ) : (
+          <PrimaryButton title="Back to Membership cards" variant="secondary" onPress={() => router.back()} />
+        )}
+      </Screen>
+    );
+  }
+
+  // A replacement supersedes the current card, so only new cards are checked.
+  const blocked = !replacing && !flow.operationId && (isEmployee ? subjectEmployeeId !== null && !needsNewCard(subjectEmployeeId) : !needsNewCard(null));
   const free = allowance.available > 0;
   const fee = allowance.cardFeeMinor;
   const needsConsent = !free;
@@ -113,6 +141,7 @@ export default function NewCardRequestScreen() {
         <PaymentStatusPanel
           operation={operation}
           loading={flow.submitting}
+          returned={flow.returned}
           onReopen={flow.reopen}
           onRefresh={() => allowances.refetch()}
           onDone={() => (operation?.cardRequestId
@@ -126,7 +155,7 @@ export default function NewCardRequestScreen() {
       ) : null}
       {flow.error ? <Notice tone="warning" message={flow.error} style={styles.spaced} /> : null}
 
-      {operation?.status === "succeeded" ? null : (
+      {operation?.status === "succeeded" || flow.confirming ? null : (
         <>
           <ListSection title="Card for">
             {replacing ? (
@@ -136,9 +165,11 @@ export default function NewCardRequestScreen() {
               </>
             ) : isEmployee ? (
               <View style={styles.inside}>
-                {activeEmployees.length === 0 ? (
+                {eligibleEmployees.length === 0 ? (
                   <>
-                    <Notice message="You have no active employees yet. Add one first." />
+                    <Notice message={activeEmployees.length === 0
+                      ? "You have no active employees yet. Add one first, then request their card."
+                      : "There's no employee who needs a new card: each one already has a card or a request in progress. To request a card for someone else, add them as an employee first. To replace a card, open it under Membership cards."} />
                     <PrimaryButton title="Add an employee" leftIcon="person-add-outline" onPress={() => router.push("/(dashboard)/(menu)/employee-edit")} />
                   </>
                 ) : (
@@ -148,10 +179,7 @@ export default function NewCardRequestScreen() {
                     pickerLabel="Choose an employee"
                     value={employeeId}
                     onChange={setEmployeeId}
-                    options={activeEmployees.map((employee) => {
-                      const open = hasOpenCardRequest(requests.data ?? [], { employeeId: employee.id });
-                      return { label: open ? `${employeeName(employee)} (request already open)` : employeeName(employee), value: String(employee.id), disabled: open };
-                    })}
+                    options={eligibleEmployees.map((employee) => ({ label: employeeName(employee), value: String(employee.id) }))}
                   />
                 )}
                 {selected ? <ThemedText type="caption" tone="muted">{[selected.occupationName, selected.positionName].filter(Boolean).join(", ")}</ThemedText> : null}
@@ -160,7 +188,7 @@ export default function NewCardRequestScreen() {
               <ListRow icon="person-outline" title="You" subtitle={member.data?.membershipId ? `Membership ID ${member.data.membershipId}` : undefined} />
             )}
           </ListSection>
-          {blocked ? <Notice tone="warning" message="A request for this card is already open. You can follow it under Membership cards." style={styles.spaced} /> : null}
+          {blocked ? <Notice tone="warning" message="This card already exists or has a request in progress. To replace a card, open it under Membership cards." style={styles.spaced} /> : null}
 
           <View style={[styles.cost, { backgroundColor: muted }]}>
             <ThemedText type="label" tone="muted">COST</ThemedText>

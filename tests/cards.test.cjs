@@ -143,3 +143,15 @@ test('card page summary, progress and why receipt is unavailable', () => {
   assert.equal(rules.receiveBlockedReason(card({ status: 'issued', receivedAtUtc: null }), owner()), null);
   assert.equal(rules.receiveBlockedReason(card({ status: 'received' }), owner(['cards.view'])), null);
 });
+
+test('a subject with a current card gets a replacement, not a new card', () => {
+  const mine = card({ id: 1, subjectType: 'personal', employeeId: null });
+  const staff = card({ id: 2, subjectType: 'employee', employeeId: 7 });
+  assert.equal(rules.currentCardFor([mine, staff], {}).id, 1);
+  assert.equal(rules.currentCardFor([mine, staff], { employeeId: 7 }).id, 2);
+  assert.equal(rules.currentCardFor([mine, staff], { employeeId: 8 }), null);
+  assert.equal(rules.currentCardFor([card({ status: 'issued', receivedAtUtc: null })], {}) !== null, true, 'Not yet received still counts');
+  assert.equal(rules.currentCardFor([card({ status: 'expired' })], {}) !== null, true, 'Expired is replaced, not requested anew');
+  assert.equal(rules.currentCardFor([card({ status: 'replaced' }), card({ status: 'voided' })], {}), null);
+  assert.equal(rules.currentCardFor([card({ invalidatedAtUtc: '2030-01-01T00:00:00Z' })], {}), null);
+});

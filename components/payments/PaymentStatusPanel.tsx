@@ -23,11 +23,20 @@ type PaymentStatusPanelProps = {
   onRefresh: () => void;
   /** Extra action for a settled success, e.g. "View inspection". */
   successAction?: { title: string; onPress: () => void };
+  /** How the customer came back from Stripe (usePaymentFlow's `returned`). */
+  returned?: "success" | "cancel" | "closed" | null;
 };
+
+/** While back from Stripe and the server hasn't confirmed yet. */
+const WAITING_TEXT = {
+  success: { title: "Confirming your payment", text: "Stripe sent you back. We're confirming the payment now; this usually takes a few seconds. Please keep this screen open." },
+  closed: { title: "Checking your payment", text: "If you finished paying, it's confirmed here in a few seconds. If you didn't, open the payment page again." },
+  cancel: { title: "Payment not finished", text: "You left Stripe's page before paying. Open it again to finish, or cancel the payment." },
+} as const;
 
 // Guide 21: where a payment stands, from the server's verified state. Leaving Stripe's page is
 // never treated as payment; this keeps checking until the operation settles.
-export function PaymentStatusPanel({ operation, loading, onReopen, onDone, onRefresh, successAction }: PaymentStatusPanelProps) {
+export function PaymentStatusPanel({ operation, loading, onReopen, onDone, onRefresh, successAction, returned }: PaymentStatusPanelProps) {
   const user = useAuthStore((state) => state.user);
   const showToast = useToastStore((state) => state.showToast);
   const surface = useThemeColor({}, "surface");
@@ -44,9 +53,12 @@ export function PaymentStatusPanel({ operation, loading, onReopen, onDone, onRef
     ) : null;
   }
 
-  const view = operationView(operation);
   const settled = isOperationSettled(operation);
-  const canCancel = !settled && canDeletePayments(user);
+  const waiting = !settled && returned ? WAITING_TEXT[returned] : null;
+  const view = waiting ? { ...operationView(operation), ...waiting } : operationView(operation);
+  // Back from Stripe with its success link: a clear loading state until the server confirms.
+  const confirming = !settled && returned === "success";
+  const canCancel = !settled && !confirming && canDeletePayments(user);
 
   // Cancels an unpaid Checkout with its own request ID, then re-reads the original operation.
   const cancel = async () => {
@@ -64,14 +76,21 @@ export function PaymentStatusPanel({ operation, loading, onReopen, onDone, onRef
 
   return (
     <View style={[styles.box, { backgroundColor: surface, borderColor: border }]} accessibilityLiveRegion="polite">
-      <View style={styles.heading}>
-        {settled ? null : <ActivityIndicator color={tint} />}
-        <StatusBadge label={view.title} tone={view.tone} />
-      </View>
-      <ThemedText type="callout">{view.text}</ThemedText>
+      {confirming || (!settled && returned === "closed") ? (
+        <View style={styles.waiting}>
+          <ActivityIndicator size="large" color={tint} />
+          <ThemedText type="title" style={styles.center}>{view.title}</ThemedText>
+        </View>
+      ) : (
+        <View style={styles.heading}>
+          {settled || returned === "cancel" ? null : <ActivityIndicator color={tint} />}
+          <StatusBadge label={view.title} tone={view.tone} />
+        </View>
+      )}
+      <ThemedText type="callout" style={confirming ? styles.center : undefined}>{view.text}</ThemedText>
       <ThemedText type="footnote" tone="muted" selectable>{`Reference ${operation.id}`}</ThemedText>
 
-      {operation.status === "requires_action" && operation.checkoutUrl ? (
+      {operation.status === "requires_action" && operation.checkoutUrl && !confirming ? (
         <PrimaryButton title="Open the secure payment page" leftIcon="lock-closed-outline" onPress={onReopen} />
       ) : null}
       {settled && operation.status === "succeeded" && successAction ? (
@@ -88,4 +107,6 @@ export function PaymentStatusPanel({ operation, loading, onReopen, onDone, onRef
 const styles = StyleSheet.create({
   box: { borderRadius: Radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: Spacing.lg, gap: Spacing.md, marginBottom: Spacing.xl },
   heading: { flexDirection: "row", alignItems: "center", gap: Spacing.sm },
+  waiting: { alignItems: "center", gap: Spacing.md, paddingVertical: Spacing.lg },
+  center: { textAlign: "center" },
 });

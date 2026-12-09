@@ -144,6 +144,8 @@ export function usePaymentFlow({ kind, label, onSettled }: PaymentFlowOptions) {
   const [operationId, setOperationId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  /** How the customer came back from Stripe: its return link, or "closed" by hand. */
+  const [returned, setReturned] = useState<"success" | "cancel" | "closed" | null>(null);
   const opened = useRef<string | null>(null);
   const reported = useRef<string | null>(null);
   const operation = usePaymentOperation(operationId);
@@ -151,7 +153,9 @@ export function usePaymentFlow({ kind, label, onSettled }: PaymentFlowOptions) {
 
   const open = useCallback(async (url?: string | null) => {
     try {
-      await openPaymentPage(url);
+      setReturned(null);
+      const back = await openPaymentPage(url);
+      setReturned(back?.checkout ?? "closed");
       // Back from Stripe (returned automatically or closed by hand): check the result now
       // rather than waiting for the next poll. The server's answer is what counts.
       void queryClient.invalidateQueries({ queryKey: ["payments", accountId] });
@@ -165,6 +169,7 @@ export function usePaymentFlow({ kind, label, onSettled }: PaymentFlowOptions) {
     if (submitting || !accountId) return;
     setSubmitting(true);
     setSubmitError(null);
+    setReturned(null);
     try {
       const requestId = await requestIdFor(kind, inputKey, accountId, createUuid);
       const response = await submit(requestId);
@@ -216,11 +221,14 @@ export function usePaymentFlow({ kind, label, onSettled }: PaymentFlowOptions) {
     /** Resume an operation remembered from before (e.g. after an app restart). */
     resume: setOperationId,
     reopen: () => open(current?.checkoutUrl),
-    reset: () => { setOperationId(null); setSubmitError(null); },
+    reset: () => { setOperationId(null); setSubmitError(null); setReturned(null); },
     operation: current,
     operationId,
     submitting,
     polling: !!operationId && !isOperationSettled(current),
+    /** Back from Stripe and still waiting for the server's verified answer. */
+    confirming: !!operationId && !!returned && returned !== "cancel" && !isOperationSettled(current),
+    returned,
     error: submitError,
   };
 }

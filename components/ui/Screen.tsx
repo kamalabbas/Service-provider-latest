@@ -6,6 +6,7 @@ import { PropsWithChildren, ReactNode, useCallback, useState } from "react";
 import { RefreshControl, StyleSheet, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { StatusBarBackdrop } from "./StatusBarBackdrop";
 
 type ScreenProps = PropsWithChildren<{
   title?: string;
@@ -43,10 +44,11 @@ export function Screen({ title, subtitle, accessory, grouped = true, hasHeader =
   }, [onRefresh, queryClient]);
 
   return (
-    // Android draws edge to edge, so the window never resizes for the keyboard: scroll the
-    // focused input into view instead.
+    <View style={[styles.fill, { backgroundColor: background }]}>
+    {/* Android draws edge to edge, so the window never resizes for the keyboard: scroll the
+        focused input into view instead. */}
     <KeyboardAwareScrollView
-      style={{ flex: 1, backgroundColor: background }}
+      style={styles.fill}
       contentContainerStyle={[styles.content, { paddingTop: (hasHeader ? 0 : insets.top) + Spacing.lg }]}
       keyboardShouldPersistTaps="handled"
       enableOnAndroid
@@ -67,10 +69,13 @@ export function Screen({ title, subtitle, accessory, grouped = true, hasHeader =
       ) : null}
       {children}
     </KeyboardAwareScrollView>
+    {hasHeader ? null : <StatusBarBackdrop color={background} />}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
   content: {
     paddingHorizontal: Layout.screenPadding - Spacing.xs,
     paddingBottom: Spacing.xxl,

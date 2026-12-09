@@ -129,6 +129,7 @@ export default function BillingScreen() {
         <PaymentStatusPanel
           operation={activeFlow.operation}
           loading={activeFlow.submitting}
+          returned={activeFlow.returned}
           onReopen={activeFlow.reopen}
           onDone={() => { activeFlow.reset(); refresh(); }}
           onRefresh={refresh}

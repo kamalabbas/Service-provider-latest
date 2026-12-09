@@ -5,7 +5,7 @@
 > **Update 2026-12-08:** requests 4 (yearly price lock) and 5 (draft prices) shipped in guide 28
 > (`docs/2026-12-08-brd/`), with some differences: refusals are `400 VALIDATION_FAILED`, drafts are
 > confirmed one at a time and can't be deleted, out-of-range drafts are refused, and any latest price
-> can be withdrawn. The app follows guide 28. Nothing in this file is open now.
+> can be withdrawn. The app follows guide 28. Request 6 (push pop-ups) is open.
 
 Backend changes the app has asked for.
 
@@ -131,3 +131,19 @@ A draft row:
 
 Once this exists, the app adds a **Drafts** section to My prices: "Save as draft" next to "Save price"
 in the price box, a list of drafts with any problem shown, and "Publish" (one or all).
+
+## 6. Make Android push notifications pop up
+
+**Problem (2026-12-08):** on Android, notifications arrive with sound but don't pop up on screen.
+They land in a normal-importance channel, because the Expo push message names no channel.
+
+**What the app does now:** it creates a high-importance channel with the ID `default` and makes it
+the Firebase default, so pushes without a channel use it (from the next build).
+
+**What the backend should add to every Expo push message** (belt and braces):
+
+```json
+{ "channelId": "default", "priority": "high", "sound": "default" }
+```
+
+`priority: "high"` also stops Android from delaying the message while the phone is idle.

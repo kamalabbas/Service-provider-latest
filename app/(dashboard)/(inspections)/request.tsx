@@ -106,6 +106,7 @@ function RequestForm({ service, profile, account }: { service: DiscoveredService
         <PaymentStatusPanel
           operation={operation}
           loading={flow.submitting}
+          returned={flow.returned}
           onReopen={flow.reopen}
           onRefresh={() => undefined}
           onDone={() => (operation?.inspectionId ? openInspection(operation.inspectionId) : router.back())}
@@ -114,7 +115,7 @@ function RequestForm({ service, profile, account }: { service: DiscoveredService
       ) : null}
       {flow.error ? <Notice tone="warning" message={flow.error} style={styles.notice} /> : null}
 
-      {operation?.status === "succeeded" ? null : (
+      {operation?.status === "succeeded" || flow.confirming ? null : (
         <>
           <View style={[styles.cost, { backgroundColor: muted }]}>
             <ThemedText type="label" tone="muted">BOOKING FEE</ThemedText>

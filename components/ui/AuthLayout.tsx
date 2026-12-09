@@ -6,6 +6,7 @@ import { StyleSheet, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Logo } from "./Logo";
+import { StatusBarBackdrop } from "./StatusBarBackdrop";
 
 type AuthLayoutProps = PropsWithChildren<{
   title: string;
@@ -22,8 +23,9 @@ export function AuthLayout({ title, subtitle, footer, hasHeader = false, childre
   const insets = useSafeAreaInsets();
 
   return (
+    <View style={[styles.fill, { backgroundColor: background }]}>
     <KeyboardAwareScrollView
-      style={{ flex: 1, backgroundColor: background }}
+      style={styles.fill}
       contentContainerStyle={[
         styles.scroll,
         { paddingTop: (hasHeader ? 0 : insets.top) + Spacing.xl, paddingBottom: insets.bottom + Spacing.xl },
@@ -48,10 +50,13 @@ export function AuthLayout({ title, subtitle, footer, hasHeader = false, childre
         {footer ? <View style={styles.footer}>{footer}</View> : null}
       </View>
     </KeyboardAwareScrollView>
+    {hasHeader ? null : <StatusBarBackdrop color={background} />}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
   scroll: {
     flexGrow: 1,
     paddingHorizontal: Layout.screenPadding,

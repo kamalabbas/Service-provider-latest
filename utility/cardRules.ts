@@ -26,6 +26,19 @@ const RENEWAL_WINDOW = 30 * DAY;
 export const isCardUsable = (card: Pick<Card, "isValid" | "receivedAtUtc" | "invalidatedAtUtc" | "expiresAtUtc">, now = Date.now()) =>
   card.isValid && !!card.receivedAtUtc && !card.invalidatedAtUtc && Date.parse(card.expiresAtUtc) > now;
 
+/**
+ * A card that still stands for its subject: not replaced or cancelled. Such a subject gets a
+ * replacement (from the card itself), never a second new card. Advisory; the server decides.
+ */
+export const isCurrentCard = (card: Pick<Card, "status" | "invalidatedAtUtc">) =>
+  card.status !== "replaced" && card.status !== "voided" && !card.invalidatedAtUtc;
+
+/** The subject's current card: personal when employeeId is null, else that employee's. */
+export function currentCardFor(cards: readonly Card[], subject: { employeeId?: number | null }): Card | null {
+  return cards.find((card) => isCurrentCard(card) &&
+    (subject.employeeId == null ? card.subjectType === "personal" : card.subjectType === "employee" && card.employeeId === subject.employeeId)) ?? null;
+}
+
 const isOwner = (card: Pick<Card, "ownerUserId">, user?: User | null) => !!user?.id && String(card.ownerUserId) === user.id;
 
 /** Employee cards also need employees.manage and a provider type; employees never sign in. */
