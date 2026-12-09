@@ -19,13 +19,14 @@ import { useThemeColor } from "@/hooks/useThemeColor";
 import { CardDeliveryAddress, CardReplacementReason } from "@/interfaces/cardRequest.interface";
 import { mapApiValidation } from "@/services/apiError";
 import { startCardCheckout } from "@/services/cardRequestService";
+import { listPendingOperations } from "@/services/paymentFlow";
 import { canViewEmployees } from "@/utility/access";
 import { REPLACEMENT_EFFECTS, REPLACEMENT_LABELS, currentCardFor } from "@/utility/cardRules";
 import { DELIVERY_FIELDS, canRequestEmployeeCard, canRequestPersonalCard, hasOpenCardRequest, profileDeliveryAddress } from "@/utility/cardRequestRules";
 import { employeeName } from "@/utility/employeeForm";
 import { formatMinor } from "@/utility/paymentRules";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 type Params = { kind?: string; employeeId?: string; cardId?: string; reason?: string };
@@ -55,6 +56,20 @@ export default function NewCardRequestScreen() {
   const muted = useThemeColor({}, "muted");
 
   const flow = usePaymentFlow({ kind: "card-request", label: "Membership card" });
+
+  // A card payment left open (e.g. Stripe closed, or the app restarted) blocks a second one on the
+  // server, so pick it up here: finish it, or cancel it, instead of a confusing conflict error.
+  const { resume } = flow;
+  const accountId = user?.id ?? null;
+  useEffect(() => {
+    if (!accountId) return;
+    let active = true;
+    void listPendingOperations(accountId).then((items) => {
+      const open = items.filter((item) => item.kind === "card-request").pop();
+      if (active && open) resume(open.operationId);
+    });
+    return () => { active = false; };
+  }, [accountId, resume]);
 
   const loading = member.isLoading || profile.isLoading || allowances.isLoading || (previousCardId !== null && previous.isLoading) || cards.isLoading || requests.isLoading ||
     (isEmployee && (business.isLoading || employees.isLoading));
@@ -155,7 +170,8 @@ export default function NewCardRequestScreen() {
       ) : null}
       {flow.error ? <Notice tone="warning" message={flow.error} style={styles.spaced} /> : null}
 
-      {operation?.status === "succeeded" || flow.confirming ? null : (
+      {/* While a payment is open, only its panel shows: a second submit would conflict. */}
+      {operation?.status === "succeeded" || flow.polling ? null : (
         <>
           <ListSection title="Card for">
             {replacing ? (
