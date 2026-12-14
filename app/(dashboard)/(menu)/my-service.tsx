@@ -1,3 +1,4 @@
+import { OpenJobsNotice } from "@/components/inspection/OpenJobsNotice";
 import { ThemedText } from "@/components/ThemedText";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { ListRow, ListSection } from "@/components/ui/ListSection";
@@ -7,11 +8,13 @@ import { PrimaryButton } from "@/components/ui/PrimaryButton";
 import { Screen } from "@/components/ui/Screen";
 import { Spacing } from "@/constants/Theme";
 import { useBusinessAccess } from "@/hooks/useBusiness";
+import { useOpenInspections } from "@/hooks/useOpenInspections";
 import { useReferenceChoices } from "@/hooks/useReferenceChoices";
 import { useArchiveMyService, useMyService } from "@/hooks/useServices";
 import { useToastStore } from "@/stores/toastStore";
 import { canArchiveOwnServices, canManageOwnServices } from "@/utility/access";
 import { formatLocalTimestamp } from "@/utility/apiValues";
+import { openJobsWarning } from "@/utility/inspectionRules";
 import { referenceLabel } from "@/utility/referenceOptions";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
@@ -28,6 +31,7 @@ export default function MyServiceScreen() {
   const regions = useReferenceChoices("regions");
   const archive = useArchiveMyService();
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const jobs = useOpenInspections("provider", confirmArchive);
 
   if (isLoading) return <Screen hasHeader><Loader visible overlay={false} message="Loading the listing…" /></Screen>;
   if (!service) return <Screen hasHeader><Notice tone="warning" message="This listing is unavailable." /></Screen>;
@@ -92,6 +96,11 @@ export default function MyServiceScreen() {
         title="Delete this listing?"
         message="It's removed from search and can't be restored. Past inspections and quotes keep their details. You can create a new listing later."
         confirmLabel="Delete"
+        customContent={
+          <OpenJobsNotice ready={jobs.ready} failed={jobs.failed}
+            message={openJobsWarning("service", jobs.inspections.filter((job) => job.serviceId === service.id), user?.id)} />
+        }
+        confirmDisabled={!jobs.ready && !jobs.failed}
         isLoading={archive.isPending}
         onConfirm={archiveService}
         onCancel={() => setConfirmArchive(false)}

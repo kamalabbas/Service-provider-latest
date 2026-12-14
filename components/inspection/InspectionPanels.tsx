@@ -3,14 +3,17 @@ import { FormInput } from "@/components/form/FormInput";
 import { SelectInput } from "@/components/form/SelectInput";
 import { ThemedText } from "@/components/ThemedText";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
+import { Notice } from "@/components/ui/Notice";
 import { PrimaryButton } from "@/components/ui/PrimaryButton";
 import { Colors } from "@/constants/Colors";
 import { Radius, Shadow, Spacing, Typography } from "@/constants/Theme";
 import { useMyEmployees } from "@/hooks/useEmployees";
+import { useOpenInspections } from "@/hooks/useOpenInspections";
 import { useThemeColor } from "@/hooks/useThemeColor";
 import { AcceptInspectionRequest, Inspection, InspectionCompletionCode, InspectionResponse, InspectionCompletionCodeResponse, RateInspectionRequest } from "@/interfaces/inspection.interface";
+import { formatLocalTimestamp } from "@/utility/apiValues";
 import { employeeName } from "@/utility/employeeForm";
-import { completionQrValue, formatCountdown, isFutureAppointment, matchingEmployees, parseCompletionQr, secondsUntil } from "@/utility/inspectionRules";
+import { workerClash, completionQrValue, formatCountdown, isFutureAppointment, matchingEmployees, parseCompletionQr, secondsUntil } from "@/utility/inspectionRules";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { UseMutationResult } from "@tanstack/react-query";
 import { PropsWithChildren, useEffect, useState } from "react";
@@ -47,6 +50,16 @@ function useWorkerOptions(occupationCode: string) {
   return { options: [{ label: "No worker yet", value: NO_WORKER }, ...options], loading: employees.isLoading, count: options.length };
 }
 
+/** Warns when the chosen worker already has a visit around that time. It doesn't block: they may manage both. */
+function WorkerClashNotice({ inspection, worker, at }: { inspection: Inspection; worker: string; at: Date | string | null | undefined }) {
+  const jobs = useOpenInspections("provider", !!worker && !!at);
+  const clash = workerClash(jobs.inspections, worker ? Number(worker) : null, at, inspection.id);
+  return clash ? (
+    <Notice tone="warning" style={styles.note}
+      message={`${clash.assignedEmployee?.name ?? "This worker"} already has a visit at ${formatLocalTimestamp(clash.scheduledAtUtc!)} (${clash.serviceTitle}). Choose someone else or another time if they can't do both.`} />
+  ) : null;
+}
+
 // Provider, pending: accept with a future appointment and an optional matching worker.
 export function AcceptPanel({ inspection, mutation }: { inspection: Inspection; mutation: Mutation<AcceptInspectionRequest> }) {
   const [when, setWhen] = useState<Date | null>(null);
@@ -67,6 +80,7 @@ export function AcceptPanel({ inspection, mutation }: { inspection: Inspection; 
       {workers.count === 0 && !workers.loading ? (
         <ThemedText type="footnote" tone="muted" style={styles.note}>No active employees match {inspection.occupationName}. You can assign one later.</ThemedText>
       ) : null}
+      <WorkerClashNotice inspection={inspection} worker={worker} at={when} />
       <PrimaryButton title={mutation.isPending ? "Accepting..." : "Accept"} leftIcon="checkmark-circle-outline" onPress={accept} loading={mutation.isPending} disabled={mutation.isPending} />
     </Panel>
   );
@@ -80,6 +94,7 @@ export function WorkerPanel({ inspection, mutation }: { inspection: Inspection; 
   return (
     <Panel title="Assigned worker">
       <SelectInput label="Worker" value={worker} onChange={setWorker} options={workers.options} loading={workers.loading} />
+      <WorkerClashNotice inspection={inspection} worker={worker} at={inspection.scheduledAtUtc} />
       <PrimaryButton
         title={mutation.isPending ? "Saving..." : worker ? "Save worker" : "Clear worker"}
         variant="secondary"

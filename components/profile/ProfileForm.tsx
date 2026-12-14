@@ -2,16 +2,18 @@ import { FormInput } from "@/components/form/FormInput";
 import { SelectInput } from "@/components/form/SelectInput";
 import { SelectMultiInput } from "@/components/form/SelectMultiInput";
 import { ThemedText } from "@/components/ThemedText";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { Notice } from "@/components/ui/Notice";
 import { PrimaryButton } from "@/components/ui/PrimaryButton";
 import { Radius, Shadow, Spacing } from "@/constants/Theme";
 import { useMyProfile, useSaveMyProfile } from "@/hooks/useProfile";
 import { useInvalidateReferenceChoices, useReferenceChoices } from "@/hooks/useReferenceChoices";
+import { useMyServices } from "@/hooks/useServices";
 import { useThemeColor } from "@/hooks/useThemeColor";
 import { Profile, ProfileResponse } from "@/interfaces/profile.interface";
 import { mapApiValidation, toAppError } from "@/services/apiError";
 import { useAuthStore } from "@/stores/authStore";
-import { canEditOwnProfile } from "@/utility/access";
+import { canEditOwnProfile, canViewOwnServices } from "@/utility/access";
 import {
   PROFILE_FIELDS,
   ProfileFormValues,
@@ -22,8 +24,9 @@ import {
   toSaveProfileRequest,
 } from "@/utility/profileForm";
 import { referenceLabel, referenceOptions } from "@/utility/referenceOptions";
+import { newlyHiddenListings } from "@/utility/serviceForm";
 import { yupResolver } from "@hookform/resolvers/yup";
-import { PropsWithChildren } from "react";
+import { PropsWithChildren, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { StyleSheet, Switch, View } from "react-native";
 
@@ -61,6 +64,10 @@ export function ProfileForm({ profile, userTypeCode, submitLabel, onSaved }: Pro
   const invalidateChoices = useInvalidateReferenceChoices();
   const { refetch } = useMyProfile();
   const save = useSaveMyProfile();
+  const hasListings = profile !== null && canViewOwnServices(user, userTypeCode);
+  const services = useMyServices(hasListings);
+  // Held while the trader confirms that removing an occupation hides its services.
+  const [hiding, setHiding] = useState<{ values: ProfileFormValues; message: string } | null>(null);
 
   const { control, handleSubmit, setError, formState: { errors } } = useForm<ProfileFormValues>({
     resolver: yupResolver(profileSchema(userTypeCode)),
@@ -74,6 +81,21 @@ export function ProfileForm({ profile, userTypeCode, submitLabel, onSaved }: Pro
 
   const onSubmit = (values: ProfileFormValues) => {
     if (save.isPending) return;
+    const before = profile?.occupations.map((item) => item.occupationCode) ?? [];
+    const after = values.occupations.map((item) => item.occupationCode);
+    if (hasListings && before.some((code) => !after.includes(code))) {
+      const titles = newlyHiddenListings(services.data ?? [], before, after).map((service) => service.title);
+      // Without the list (not loaded or an error), warn in general rather than say nothing.
+      if (!services.data || titles.length) {
+        const what = titles.length ? `These services will be hidden from customer search: ${titles.join(", ")}.` : "Any services you list under it will be hidden from customer search.";
+        setHiding({ values, message: `${what} You can add the occupation back later.` });
+        return;
+      }
+    }
+    saveValues(values);
+  };
+
+  const saveValues = (values: ProfileFormValues) => {
     save.mutate(toSaveProfileRequest(values, userTypeCode), {
       onSuccess: (response) => onSaved?.(response),
       onError: (error) => {
@@ -211,6 +233,20 @@ export function ProfileForm({ profile, userTypeCode, submitLabel, onSaved }: Pro
           loading={save.isPending}
         />
       ) : null}
+
+      <ConfirmModal
+        visible={hiding !== null}
+        icon="eye-off-outline"
+        tone="danger"
+        title="Remove this occupation?"
+        message={hiding?.message}
+        confirmLabel="Save anyway"
+        onCancel={() => setHiding(null)}
+        onConfirm={() => {
+          if (hiding) saveValues(hiding.values);
+          setHiding(null);
+        }}
+      />
     </>
   );
 }

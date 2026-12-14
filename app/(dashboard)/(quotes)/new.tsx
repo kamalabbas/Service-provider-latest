@@ -6,7 +6,7 @@ import { PrimaryButton } from "@/components/ui/PrimaryButton";
 import { Screen } from "@/components/ui/Screen";
 import { Spacing } from "@/constants/Theme";
 import { useInspection } from "@/hooks/useInspections";
-import { useCreateQuote } from "@/hooks/useQuotes";
+import { useBlockingQuote, useCreateQuote } from "@/hooks/useQuotes";
 import { Inspection } from "@/interfaces/inspection.interface";
 import { mapApiValidation } from "@/services/apiError";
 import { useAuthStore } from "@/stores/authStore";
@@ -14,6 +14,7 @@ import { useToastStore } from "@/stores/toastStore";
 import { QUOTE_FIELDS, QuoteFormValues, canIssueQuoteFor, defaultQuoteExpiry, quoteSchema, toCreateQuoteRequest } from "@/utility/quoteRules";
 import { yupResolver } from "@hookform/resolvers/yup";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { StyleSheet } from "react-native";
 
@@ -21,15 +22,34 @@ import { StyleSheet } from "react-native";
 export default function NewQuoteScreen() {
   const { inspectionId } = useLocalSearchParams<{ inspectionId: string }>();
   const id = Number.isSafeInteger(Number(inspectionId)) && Number(inspectionId) > 0 ? Number(inspectionId) : null;
+  const router = useRouter();
   const user = useAuthStore((state) => state.user);
   const inspection = useInspection(id);
+  const canQuote = !!inspection.data && canIssueQuoteFor(inspection.data, user);
+  const { quote: sent, ready, failed } = useBlockingQuote(id ?? 0, canQuote);
+  // Once open, the form stays: the quote it sends would otherwise close it before it can navigate.
+  const [formOpen, setFormOpen] = useState(false);
+  if (canQuote && !formOpen && !sent && (ready || failed)) setFormOpen(true);
 
   if (inspection.isLoading) return <Screen hasHeader><Loader visible overlay={false} message="Loading…" /></Screen>;
   if (!inspection.data) return <Screen hasHeader><Notice tone="warning" message="This inspection is unavailable." /></Screen>;
-  if (!canIssueQuoteFor(inspection.data, user)) {
+  if (!canQuote) {
     return <Screen hasHeader><Notice tone="warning" message="Quotes can be sent only for your completed inspections." /></Screen>;
   }
-  return <QuoteForm inspection={inspection.data} />;
+  if (formOpen) return <QuoteForm inspection={inspection.data} />;
+  if (!sent) return <Screen hasHeader><Loader visible overlay={false} message="Checking your quotes…" /></Screen>;
+  return (
+    <Screen hasHeader title="Quote already sent" subtitle={inspection.data.serviceTitle}>
+      <Notice
+        message={sent.status === "accepted"
+          ? "The customer accepted your quote for this inspection, so another can't be sent."
+          : "Your quote is waiting for the customer. To change it, withdraw it first, then send a new one."}
+        style={styles.notice}
+      />
+      <PrimaryButton title="View quote" leftIcon="document-text-outline"
+        onPress={() => router.replace({ pathname: "/(dashboard)/(quotes)/[id]", params: { id: String(sent.id) } })} />
+    </Screen>
+  );
 }
 
 function QuoteForm({ inspection }: { inspection: Inspection }) {

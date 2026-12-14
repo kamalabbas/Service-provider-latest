@@ -109,17 +109,17 @@ test('receipt: only the owner, once the card is made or sent, never automatic', 
   assert.equal(rules.cardActions(card({ status: 'dispatched', receivedAtUtc: null }), owner(['cards.view']), null, now).receive, false);
 });
 
-test('replacement reasons: received cards only; renewal within 30 days; damaged while usable; lost always', () => {
+test('replacement reasons: received cards only; renewal within 30 days; lost until it expires', () => {
   const reasons = (overrides, user = owner(), type = null) => plain(rules.cardActions(card(overrides), user, type, now).replacementReasons);
-  assert.deepEqual(reasons({}), ['damaged', 'lost'], 'Early renewal not yet open');
-  assert.deepEqual(reasons({ expiresAtUtc: '2030-06-20T00:00:00Z' }), ['expired', 'damaged', 'lost'], 'Within 30 days of expiry');
-  assert.deepEqual(reasons({ expiresAtUtc: '2030-05-01T00:00:00Z', status: 'expired' }), ['expired', 'lost']);
+  assert.deepEqual(reasons({}), ['lost'], 'A working card: only when lost');
+  assert.deepEqual(reasons({ expiresAtUtc: '2030-06-20T00:00:00Z' }), ['expired', 'lost'], 'Within 30 days of expiry');
+  assert.deepEqual(reasons({ expiresAtUtc: '2030-05-01T00:00:00Z', status: 'expired' }), ['expired']);
   assert.deepEqual(reasons({ receivedAtUtc: null, status: 'delivery_failed' }), [], 'Not received: SuperAdmin handles it');
   assert.deepEqual(reasons({ status: 'replaced', isValid: false }), [], 'Already superseded');
   assert.deepEqual(reasons({ status: 'voided', isValid: false, invalidatedAtUtc: '2030-05-01T00:00:00Z' }), ['lost'], 'Historically received');
   assert.deepEqual(reasons({ subjectType: 'employee' }, owner(), 'individual'), [], 'Employee cards need a provider type');
   assert.deepEqual(reasons({ subjectType: 'employee' }, owner(['card-requests.manage']), 'tradeperson'), [], 'and employees.manage');
-  assert.deepEqual(reasons({ subjectType: 'employee' }, owner(), 'tradeperson'), ['damaged', 'lost']);
+  assert.deepEqual(reasons({ subjectType: 'employee' }, owner(), 'tradeperson'), ['lost']);
   assert.deepEqual(reasons({}, owner(['cards.view'])), []);
 });
 
@@ -142,6 +142,26 @@ test('card page summary, progress and why receipt is unavailable', () => {
   assert.match(rules.receiveBlockedReason(card({ status: 'issued', receivedAtUtc: null }), owner(['cards.view'])), /permission/);
   assert.equal(rules.receiveBlockedReason(card({ status: 'issued', receivedAtUtc: null }), owner()), null);
   assert.equal(rules.receiveBlockedReason(card({ status: 'received' }), owner(['cards.view'])), null);
+});
+
+test('one replacement at a time: blocked by an open request or a newer card, free again after a rejection', () => {
+  const old = card({ id: 1, subjectType: 'personal', employeeId: null, status: 'expired', issuedAtUtc: '2029-01-01T00:00:00Z', expiresAtUtc: '2030-01-01T00:00:00Z' });
+  const renewed = overrides => card({ id: 2, subjectType: 'personal', employeeId: null, issuedAtUtc: '2030-02-01T00:00:00Z', ...overrides });
+  const request = overrides => ({ subjectType: 'personal', employeeId: null, status: 'pending', legacyApproval: false, fulfillmentClosedAtUtc: null, ...overrides });
+  const closed = request({ status: 'accepted', fulfillmentClosedAtUtc: '2030-02-10T00:00:00Z' });
+  assert.equal(rules.replacementBlock(old, [old], [closed]), null, 'The first replacement is allowed');
+  assert.equal(rules.replacementBlock(old, [old], [request()]), 'open_request');
+  assert.equal(rules.replacementBlock(old, [old], [request({ status: 'accepted' })]), 'open_request', 'Approved, card not received yet');
+  assert.equal(rules.replacementBlock(old, [old], [request({ status: 'rejected' }), request({ status: 'cancelled' })]), null, 'Rejected: can ask again');
+  assert.equal(rules.replacementBlock(old, [old, renewed()], [closed]), 'newer_card', 'The expired card is not marked replaced by the server');
+  assert.equal(rules.replacementBlock(renewed(), [old, renewed()], [closed]), null, 'The newest card can be replaced');
+  assert.equal(rules.currentCardFor([old, renewed()], {}).id, 2, 'The newest card is the current one');
+  const lost = renewed({ status: 'voided', invalidatedAtUtc: '2030-05-01T00:00:00Z' });
+  assert.equal(rules.replacementBlock(old, [old, lost], []), 'newer_card', 'A lost newer card is the one to replace');
+  assert.equal(rules.replacementBlock(old, [old, { ...lost, receivedAtUtc: null }], []), null, 'A newer card that never arrived cannot be replaced');
+  const staff = card({ id: 3, subjectType: 'employee', employeeId: 7, issuedAtUtc: '2030-01-01T00:00:00Z' });
+  assert.equal(rules.replacementBlock(staff, [staff, renewed()], [request()]), null, 'Other people are not affected');
+  assert.equal(rules.replacementBlock(staff, [staff], [request({ subjectType: 'employee', employeeId: 7 })]), 'open_request');
 });
 
 test('a subject with a current card gets a replacement, not a new card', () => {

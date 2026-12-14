@@ -7,6 +7,7 @@
 > confirmed one at a time and can't be deleted, out-of-range drafts are refused, and any latest price
 > can be withdrawn. The app follows guide 28. Request 6 (push pop-ups) is open.
 > **Update 2026-12-09:** request 7 (yearly plans through Apple and Google) is open and needed for launch.
+> **Update 2026-12-14:** request 8 (one card replacement at a time) is open.
 
 Backend changes the app has asked for.
 
@@ -272,3 +273,22 @@ The client provides these. Keep them in the server's secret settings, never in t
 2. Tap Buy → the phone's own payment sheet (Face ID / fingerprint).
 3. The app sends the purchase to `POST /api/payments/store-purchases`, shows "Confirming your
    purchase", then "All done" when the plan is active.
+
+## 8. One card replacement at a time
+
+**Problem:** a member with an expired card can request several replacements. When the renewal card is
+received, the old card stays `expired` (guide 11-b marks only a *still-valid* predecessor
+`replaced`), so it can be used as `previousCardId` again and again.
+
+**What the app does now:** it offers a replacement only for the subject's newest card, with no request
+in progress, and only as `lost` (until expiry) or `expired` (from 30 days before expiry).
+
+**What the backend needs to do** in `POST /api/card-requests/checkout`, before any charge:
+
+1. Refuse when the subject has a `pending` request, or an `accepted` one whose card hasn't been
+   received yet. A `rejected` or `cancelled` request doesn't block a new one.
+2. Refuse when `previousCardId` isn't the subject's newest card, i.e. a newer card is current or
+   was received.
+3. When a replacement card is received, mark its predecessor `replaced` even if it had expired.
+
+Please return a clear code for each, e.g. `409 CARD_REQUEST_OPEN` and `409 CARD_ALREADY_REPLACED`.

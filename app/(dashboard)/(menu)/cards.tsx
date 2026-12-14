@@ -10,11 +10,12 @@ import { Spacing } from "@/constants/Theme";
 import { useBusinessAccess, useMyBusiness } from "@/hooks/useBusiness";
 import { useCardAllowances, useMyCardRequests } from "@/hooks/useCardRequests";
 import { useMyCards } from "@/hooks/useCards";
+import { useCardStanding } from "@/hooks/useCardStanding";
 import { useMyEmployees } from "@/hooks/useEmployees";
 import { canUseMembershipCards, canViewCardRequests, canViewCards } from "@/utility/access";
 import { formatLocalTimestamp } from "@/utility/apiValues";
 import { CARD_REQUEST_STATUS_LABELS, canRequestEmployeeCard, canRequestPersonalCard, hasOpenCardRequest } from "@/utility/cardRequestRules";
-import { CARD_STATUS_LABELS, cardSummary, currentCardFor } from "@/utility/cardRules";
+import { CARD_STATUS_LABELS, cardSummary, currentCardFor, replacementBlock } from "@/utility/cardRules";
 import { formatMinor } from "@/utility/paymentRules";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
@@ -35,16 +36,18 @@ export default function MembershipCardsScreen() {
   const [subject, setSubject] = useState<"all" | "personal" | "employee">("all");
   const cards = useMyCards({});
   const requests = useMyCardRequests(subject === "all" ? {} : { subjectType: subject });
-  // Checked against personal requests whatever filter is shown; the server still decides.
-  const personal = useMyCardRequests({ subjectType: "personal" });
-  const employeeRequests = useMyCardRequests({ subjectType: "employee" });
+  // Checked against every card and request whatever filter is shown; the server still decides.
+  const standing = useCardStanding();
   const employees = useMyEmployees({}, 100);
   const allowances = useCardAllowances();
 
   // Validity is time-based too; refresh when the screen comes back.
   useFocusEffect(useCallback(() => {
     if (canViewCards(user)) cards.refetch();
-    if (canViewCardRequests(user)) requests.refetch();
+    if (canViewCardRequests(user)) {
+      requests.refetch();
+      if (subject !== "all") standing.refetch();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]));
 
@@ -57,21 +60,22 @@ export default function MembershipCardsScreen() {
   const requestList = requests.data ?? [];
   const paused = allowances.data ? !allowances.data.cardRequestsEnabled : false;
   // Someone with a current card gets a replacement from that card, never a second new card.
-  const ownCard = currentCardFor(cardList, {});
-  const canPersonal = canRequestPersonalCard(user, userTypeCode) && !personal.isLoading && !cards.isLoading;
-  const showPersonal = canPersonal && !ownCard && !hasOpenCardRequest(personal.data ?? [], {});
-  const showReplace = canPersonal && !!ownCard;
-  const canEmployee = canRequestEmployeeCard(user, userTypeCode) && !!business.data && !employees.isLoading && !employeeRequests.isLoading && !cards.isLoading;
+  const ownCard = currentCardFor(standing.cards, {});
+  const canPersonal = canRequestPersonalCard(user, userTypeCode) && standing.ready;
+  const showPersonal = canPersonal && !ownCard && !hasOpenCardRequest(standing.requests, {});
+  const showOwnCard = canPersonal && !!ownCard;
+  const canReplace = !!ownCard?.receivedAtUtc && !replacementBlock(ownCard, standing.cards, standing.requests);
+  const canEmployee = canRequestEmployeeCard(user, userTypeCode) && !!business.data && !employees.isLoading && standing.ready;
   const employeesNeedingCard = (employees.data ?? []).filter((employee) => !employee.archivedAtUtc &&
-    !currentCardFor(cardList, { employeeId: employee.id }) && !hasOpenCardRequest(employeeRequests.data ?? [], { employeeId: employee.id }));
+    !currentCardFor(standing.cards, { employeeId: employee.id }) && !hasOpenCardRequest(standing.requests, { employeeId: employee.id }));
 
   return (
     <Screen hasHeader title="Membership cards" subtitle="Request a physical card for yourself or an employee. An administrator reviews each request.">
       <View style={styles.actions}>
         {showPersonal ? <PrimaryButton title="Request my card" leftIcon="card-outline" disabled={paused}
           onPress={() => router.push({ pathname: "/(dashboard)/(menu)/card-request-new", params: { kind: "personal" } })} /> : null}
-        {showReplace ? <PrimaryButton title={ownCard!.receivedAtUtc ? "Replace my card" : "View my card"} variant="secondary"
-          leftIcon={ownCard!.receivedAtUtc ? "refresh-outline" : "card-outline"}
+        {showOwnCard ? <PrimaryButton title={canReplace ? "Replace my card" : "View my card"} variant="secondary"
+          leftIcon={canReplace ? "refresh-outline" : "card-outline"}
           onPress={() => router.push({ pathname: "/(dashboard)/(menu)/card", params: { id: String(ownCard!.id) } })} /> : null}
         {canEmployee && employeesNeedingCard.length > 0 ? (
           <PrimaryButton title="Request for an employee" variant="secondary" leftIcon="people-outline" disabled={paused}

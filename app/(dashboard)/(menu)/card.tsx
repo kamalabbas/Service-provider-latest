@@ -12,12 +12,13 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Radius, Spacing } from "@/constants/Theme";
 import { useBusinessAccess } from "@/hooks/useBusiness";
 import { useCard, useCardActions } from "@/hooks/useCards";
+import { useCardStanding } from "@/hooks/useCardStanding";
 import { useReferenceChoices } from "@/hooks/useReferenceChoices";
 import { useThemeColor } from "@/hooks/useThemeColor";
 import { CardReplacementReason } from "@/interfaces/cardRequest.interface";
 import { useToastStore } from "@/stores/toastStore";
 import { formatLocalTimestamp } from "@/utility/apiValues";
-import { CARD_STATUS_LABELS, REPLACEMENT_EFFECTS, REPLACEMENT_LABELS, cardActions, cardSteps, cardSummary, receiveBlockedReason } from "@/utility/cardRules";
+import { CARD_STATUS_LABELS, REPLACEMENT_BLOCK_TEXT, REPLACEMENT_EFFECTS, REPLACEMENT_LABELS, cardActions, cardSteps, cardSummary, receiveBlockedReason, replacementBlock } from "@/utility/cardRules";
 import { referenceLabel } from "@/utility/referenceOptions";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
@@ -34,6 +35,7 @@ export default function CardScreen() {
   const showToast = useToastStore((state) => state.showToast);
   const { user, userTypeCode } = useBusinessAccess();
   const { data: card, isLoading, refetch } = useCard(cardId);
+  const standing = useCardStanding();
   const regions = useReferenceChoices("regions");
   const actions = useCardActions(cardId ?? 0);
   const [confirmReceive, setConfirmReceive] = useState(false);
@@ -44,7 +46,7 @@ export default function CardScreen() {
   const border = useThemeColor({}, "separatorColor");
 
   useFocusEffect(useCallback(() => {
-    if (cardId) refetch();
+    if (cardId) { refetch(); standing.refetch(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cardId]));
 
@@ -55,6 +57,8 @@ export default function CardScreen() {
   const blocked = receiveBlockedReason(card, user);
   const summary = cardSummary(card);
   const address = card.deliveryAddress;
+  // Offered only once every card and request is known, so a second request can't slip through.
+  const replaceBlock = standing.ready ? replacementBlock(card, standing.cards, standing.requests) : null;
   const reasonOptions = allowed.replacementReasons.map((value) => ({ label: REPLACEMENT_LABELS[value], value }));
   const history = showAllHistory ? card.history : card.history.slice(-HISTORY_PREVIEW);
 
@@ -66,7 +70,8 @@ export default function CardScreen() {
   };
   const replace = () => {
     if (!reason) return;
-    if (reason !== "lost") return goToReplacement();
+    // Already cancelled (e.g. reported lost, then that request was rejected): don't report it again.
+    if (reason !== "lost" || card.invalidatedAtUtc) return goToReplacement();
     actions.reportLost.mutate(undefined, {
       onSuccess: () => { showToast("Card reported lost and cancelled.", "success"); goToReplacement(); },
       onError: () => setReplacing(false),
@@ -106,8 +111,21 @@ export default function CardScreen() {
       {reasonOptions.length ? (
         <ListSection title="Need a new card?">
           <View style={styles.replace}>
-            <ThemedText type="callout" tone="muted">If your card is expiring, damaged, lost or stolen, request a replacement. An administrator reviews it.</ThemedText>
-            <PrimaryButton title="Request a replacement" variant="secondary" leftIcon="refresh-outline" onPress={() => { setReason(""); setReplacing(true); }} />
+            {replaceBlock ? (
+              <Notice message={REPLACEMENT_BLOCK_TEXT[replaceBlock]} />
+            ) : standing.ready ? (
+              <>
+                <ThemedText type="callout" tone="muted">If your card is lost, stolen, expired or about to expire, request a replacement. An administrator reviews it.</ThemedText>
+                <PrimaryButton title="Request a replacement" variant="secondary" leftIcon="refresh-outline" onPress={() => { setReason(""); setReplacing(true); }} />
+              </>
+            ) : standing.failed ? (
+              <>
+                <Notice tone="warning" message="We couldn't check your card requests." />
+                <PrimaryButton title="Try again" variant="secondary" onPress={standing.refetch} />
+              </>
+            ) : (
+              <Loader visible overlay={false} message="Checking your card requests…" />
+            )}
           </View>
         </ListSection>
       ) : null}

@@ -55,6 +55,15 @@ export const canIssueQuoteFor = (inspection: Pick<Inspection, "status" | "reques
   (inspection.status === "completed" || inspection.status === "rated") &&
   can(user, ["quotes.manage"]);
 
+/**
+ * The quote that stops another being sent for this inspection: an accepted one (final), else one
+ * still waiting. Rejected, withdrawn and expired quotes can be replaced.
+ */
+export function blockingQuote<T extends Pick<Quote, "inspectionId" | "status" | "expiresAtUtc">>(quotes: readonly T[], inspectionId: number, now = Date.now()): T | null {
+  const own = quotes.filter((quote) => quote.inspectionId === inspectionId);
+  return own.find((quote) => quote.status === "accepted") ?? own.find((quote) => isQuoteOpen(quote, now)) ?? null;
+}
+
 export interface QuoteFormValues {
   totalAmount: string;
   note: string;

@@ -1,7 +1,8 @@
 import type { Card, CardStatus } from "@/interfaces/card.interface";
-import type { CardReplacementReason } from "@/interfaces/cardRequest.interface";
+import type { CardReplacementReason, CardRequest } from "@/interfaces/cardRequest.interface";
 import type { User } from "@/interfaces/user.interface";
 import { PROVIDER_USER_TYPES, can } from "@/utility/access";
+import { hasOpenCardRequest } from "@/utility/cardRequestRules";
 
 export const CARD_STATUS_LABELS: Record<CardStatus, string> = {
   issued: "Issued",
@@ -33,11 +34,40 @@ export const isCardUsable = (card: Pick<Card, "isValid" | "receivedAtUtc" | "inv
 export const isCurrentCard = (card: Pick<Card, "status" | "invalidatedAtUtc">) =>
   card.status !== "replaced" && card.status !== "voided" && !card.invalidatedAtUtc;
 
-/** The subject's current card: personal when employeeId is null, else that employee's. */
+const isFor = (card: Pick<Card, "subjectType" | "employeeId">, subject: { employeeId?: number | null }) =>
+  subject.employeeId == null ? card.subjectType === "personal" : card.subjectType === "employee" && card.employeeId === subject.employeeId;
+
+const isNewer = (card: Pick<Card, "id" | "issuedAtUtc">, than: Pick<Card, "id" | "issuedAtUtc">) => {
+  const difference = Date.parse(card.issuedAtUtc) - Date.parse(than.issuedAtUtc);
+  return difference ? difference > 0 : card.id > than.id;
+};
+
+/**
+ * The subject's newest current card: personal when employeeId is null, else that employee's. An
+ * expired card isn't marked replaced when its renewal arrives, so several can look current.
+ */
 export function currentCardFor(cards: readonly Card[], subject: { employeeId?: number | null }): Card | null {
-  return cards.find((card) => isCurrentCard(card) &&
-    (subject.employeeId == null ? card.subjectType === "personal" : card.subjectType === "employee" && card.employeeId === subject.employeeId)) ?? null;
+  return cards.filter((card) => isCurrentCard(card) && isFor(card, subject))
+    .reduce<Card | null>((newest, card) => (!newest || isNewer(card, newest) ? card : newest), null);
 }
+
+/**
+ * Why this card can't get a replacement now, or null when it can. One request at a time per
+ * subject; a rejected or cancelled one frees it again. Once a newer card exists, only that one
+ * can be replaced. Advisory; the server decides.
+ */
+export function replacementBlock(card: Card, cards: readonly Card[], requests: readonly CardRequest[]): "open_request" | "newer_card" | null {
+  const subject = { employeeId: card.subjectType === "employee" ? card.employeeId : null };
+  if (hasOpenCardRequest(requests, subject)) return "open_request";
+  // A newer card cancelled before it ever arrived doesn't count: it can't be replaced itself.
+  return cards.some((other) => other.id !== card.id && isFor(other, subject) && isNewer(other, card) &&
+    (isCurrentCard(other) || !!other.receivedAtUtc)) ? "newer_card" : null;
+}
+
+export const REPLACEMENT_BLOCK_TEXT: Record<"open_request" | "newer_card", string> = {
+  open_request: "A request for this card is already in progress, so you can't make another one. If it's rejected, you can request again.",
+  newer_card: "A newer card has been made. If you need a replacement, open the newer card under Membership cards.",
+};
 
 const isOwner = (card: Pick<Card, "ownerUserId">, user?: User | null) => !!user?.id && String(card.ownerUserId) === user.id;
 
@@ -59,9 +89,10 @@ export function cardActions(card: Card, user: User | null | undefined, userTypeC
   const reasons: CardReplacementReason[] = [];
   // Replacement needs a previously received card that hasn't already been superseded.
   if (owner && card.receivedAtUtc && card.status !== "replaced" && canRequestReplacementFor(card, user, userTypeCode)) {
-    if (now >= Date.parse(card.expiresAtUtc) - RENEWAL_WINDOW) reasons.push("expired");
-    if (isCardUsable(card, now)) reasons.push("damaged");
-    reasons.push("lost");
+    // A working card is replaced only when lost; an expired one is simply renewed.
+    const expires = Date.parse(card.expiresAtUtc);
+    if (now >= expires - RENEWAL_WINDOW) reasons.push("expired");
+    if (now < expires) reasons.push("lost");
   }
   return {
     // Offered once the card exists (issued or sent): admins don't always record dispatch
@@ -101,7 +132,7 @@ export function cardSummary(card: Card, now = Date.now()): { title: string; text
   if (card.invalidatedAtUtc || card.status === "voided") {
     return { title: "No longer valid", text: card.invalidationReason ?? "This card was cancelled.", tone: "danger" };
   }
-  if (Date.parse(card.expiresAtUtc) <= now) return { title: "Expired", text: `It expired on ${expiry}. Request a replacement to get a new card.`, tone: "danger" };
+  if (Date.parse(card.expiresAtUtc) <= now) return { title: "Expired", text: `It expired on ${expiry}.`, tone: "danger" };
   switch (card.status) {
     case "issued": return { title: "Your card has been made", text: "It will be sent to your delivery address. Once you have it in your hands, confirm below.", tone: "info" };
     case "dispatched": return { title: "Your card is on its way", text: "Once it arrives, confirm below to activate it.", tone: "info" };

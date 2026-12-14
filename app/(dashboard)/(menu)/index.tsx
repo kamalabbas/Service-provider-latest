@@ -1,15 +1,21 @@
+import { OpenJobsNotice } from "@/components/inspection/OpenJobsNotice";
 import { ThemedText } from "@/components/ThemedText";
 import { Avatar } from "@/components/ui/Avatar";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { ListRow, ListSection } from "@/components/ui/ListSection";
+import { Notice } from "@/components/ui/Notice";
 import { Screen } from "@/components/ui/Screen";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Radius, Shadow, Spacing } from "@/constants/Theme";
 import { useAuth } from "@/hooks/useAuth";
 import { useDeactivateMyAccount, useMyMember } from "@/hooks/useMembership";
+import { useOpenInspections } from "@/hooks/useOpenInspections";
+import { usePaymentAccount } from "@/hooks/usePayments";
 import { useMyProfile } from "@/hooks/useProfile";
 import { useToastStore } from "@/stores/toastStore";
 import { canDeactivateOwnAccount, canViewPriceCatalogue, canUseMembershipCards, canUseMyPrices, canViewAnnouncements, canViewClients, canViewMyClients, canViewEmployees, canViewInspections, canViewOwnBusiness, canViewOwnProfile, canViewPayments, canViewOwnServices, canViewSupport } from "@/utility/access";
+import { openJobsWarning } from "@/utility/inspectionRules";
+import { activeSubscription } from "@/utility/paymentRules";
 import { useThemeColor } from "@/hooks/useThemeColor";
 import { useAuthStore } from "@/stores/authStore";
 import { ThemePreference, useThemeStore } from "@/stores/theme";
@@ -35,6 +41,9 @@ export default function MenuScreen() {
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
+  const jobs = useOpenInspections("all", confirmDeactivate);
+  const account = usePaymentAccount();
+  const paidUntil = activeSubscription(account.data?.subscription)?.paidUntilUtc;
   const { data: member, isLoading: memberLoading } = useMyMember();
   const { data: profile } = useMyProfile();
   const fullName = profile ? `${profile.firstName} ${profile.lastName}` : null;
@@ -228,6 +237,13 @@ export default function MenuScreen() {
         title="Deactivate your account?"
         message="You'll be signed out on every device and can't sign in again. Your business history is kept, not deleted. Only an administrator can reactivate your account."
         confirmLabel="Deactivate"
+        customContent={
+          <>
+            {paidUntil ? <Notice tone="warning" message={`Your plan is paid until ${new Date(paidUntil).toLocaleDateString()}. That time keeps running while your account is deactivated.`} style={styles.planNote} /> : null}
+            {canViewInspections(user) ? <OpenJobsNotice ready={jobs.ready} failed={jobs.failed} message={openJobsWarning("account", jobs.inspections, user?.id)} /> : null}
+          </>
+        }
+        confirmDisabled={canViewInspections(user) && !jobs.ready && !jobs.failed}
         isLoading={deactivate.isPending}
         onConfirm={deactivateAccount}
         onCancel={() => setConfirmDeactivate(false)}
@@ -247,6 +263,7 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.xl,
   },
   profileText: { flex: 1, gap: Spacing.xxs },
+  planNote: { marginBottom: Spacing.md },
   appearance: { padding: Spacing.md },
   version: { textAlign: "center", marginTop: Spacing.sm },
 });

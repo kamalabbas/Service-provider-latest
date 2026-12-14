@@ -11,6 +11,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Radius, Spacing } from "@/constants/Theme";
 import { useBusinessAccess } from "@/hooks/useBusiness";
 import { usePaymentAccount, usePaymentFlow, usePaymentPlans, useSavedCardActions, useSavedCards, useStorePrices, useStorePurchaseRecovery } from "@/hooks/usePayments";
+import { useSearchVisibility } from "@/hooks/useSearchVisibility";
 import { useThemeColor } from "@/hooks/useThemeColor";
 import type { PaymentOperation, PaymentPlan, PlanCode, SavedCard } from "@/interfaces/payment.interface";
 import { listPendingOperations, type PendingOperation } from "@/services/paymentFlow";
@@ -46,6 +47,13 @@ const ACTION_NOTES: Partial<Record<PlanAction, string>> = {
   next_year: "One payment for next year on this plan. It starts when your current year ends; you keep your current benefits until then.",
 };
 
+/** On the Provider plan, but something else still keeps the trader out of search. */
+const NOT_VISIBLE_YET = {
+  business: "Your plan is active, but customers can't find you yet. Add your business and a service.",
+  service: "Your plan is active, but customers can't find you yet. Add a service.",
+  occupation: "Your plan is active, but your services are hidden because their occupation isn't on your profile.",
+} as const;
+
 const BUYABLE: readonly PlanAction[] = ["subscribe", "renew", "upgrade", "next_year"];
 
 // Guides 21/23: annual access bought with one-off payments (no automatic renewal), saved cards,
@@ -61,6 +69,7 @@ export default function BillingScreen() {
   const showToast = useToastStore((state) => state.showToast);
   const account = usePaymentAccount();
   const plans = usePaymentPlans();
+  const visibility = useSearchVisibility();
   const cards = useSavedCards();
   const cardActions = useSavedCardActions();
   const [choice, setChoice] = useState<{ plan: PaymentPlan; action: PlanAction } | null>(null);
@@ -165,6 +174,7 @@ export default function BillingScreen() {
     }
   };
   const savedCards = cards.data ?? [];
+  const blocked = visibility.known && visibility.step && visibility.step !== "plan" ? NOT_VISIBLE_YET[visibility.step] : null;
 
   const buy = () => {
     if (!choice || !chosenPrice) return;
@@ -223,8 +233,8 @@ export default function BillingScreen() {
       <ListSection title="Your benefits">
         <ListRow icon={data?.hasPriceListAccess ? "checkmark-circle" : "close-circle-outline"} title="Price list"
           subtitle={data?.hasPriceListAccess ? "You can view the price guide." : "Buy a plan to view the price guide."} />
-        <ListRow icon={data?.hasProviderVisibility ? "checkmark-circle" : "close-circle-outline"} title="Visible in search"
-          subtitle={data?.hasProviderVisibility ? "Your services appear in customer search, and your prices count in the guide." : "Tradespeople need the Provider plan to appear in search."} />
+        <ListRow icon={data?.hasProviderVisibility && !blocked ? "checkmark-circle" : data?.hasProviderVisibility ? "alert-circle-outline" : "close-circle-outline"} title="Visible in search"
+          subtitle={data?.hasProviderVisibility && blocked ? blocked : data?.hasProviderVisibility ? "Your services appear in customer search, and your prices count in the guide." : "Tradespeople need the Provider plan to appear in search."} />
         <ListRow icon="ticket-outline" title="Free inspection credits" subtitle={`${data?.balance.availableComplimentary ?? 0} available`} />
       </ListSection>
 

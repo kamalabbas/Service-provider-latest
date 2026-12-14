@@ -85,6 +85,50 @@ export const lateCancelNote = (inspection: Pick<Inspection, "status" | "schedule
 export const matchingEmployees = (employees: readonly Employee[], occupationCode: string) =>
   employees.filter((employee) => !employee.archivedAtUtc && employee.occupationCode === occupationCode);
 
+/** Visits have no set length, so two starts this close together count as a clash. */
+export const WORKER_CLASH_MS = 2 * 60 * 60 * 1000;
+
+/** Another accepted visit for the same worker around that time, nearest first; advisory only. */
+export function workerClash<T extends Pick<Inspection, "id" | "status" | "scheduledAtUtc" | "assignedEmployee">>(
+  inspections: readonly T[], employeeId: number | null, at: Date | string | null | undefined, exceptId: number,
+): T | null {
+  const start = at instanceof Date ? at.getTime() : Date.parse(at ?? "");
+  if (employeeId === null || !Number.isFinite(start)) return null;
+  const gap = (inspection: T) => Math.abs(Date.parse(inspection.scheduledAtUtc!) - start);
+  return inspections
+    .filter((inspection) => inspection.id !== exceptId && inspection.status === "accepted" && inspection.assignedEmployee?.id === employeeId &&
+      !!inspection.scheduledAtUtc && gap(inspection) < WORKER_CLASH_MS)
+    .sort((a, b) => gap(a) - gap(b))[0] ?? null;
+}
+
+const counted = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+/** What deleting a listing or business, or deactivating the account, does to open jobs; null when there are none. */
+export function openJobsWarning(
+  kind: "service" | "business" | "account",
+  inspections: readonly Pick<Inspection, "status" | "requesterUserId" | "providerUserId">[],
+  userId: string | null | undefined,
+): string | null {
+  const count = (role: InspectionRole, ...statuses: InspectionStatus[]) =>
+    inspections.filter((inspection) => inspectionRole(inspection, userId) === role && statuses.includes(inspection.status)).length;
+  const waiting = count("provider", "pending");
+  const booked = count("provider", "accepted");
+  const requested = kind === "account" ? count("requester", "pending", "accepted") : 0;
+  const parts: string[] = [];
+  if (waiting) {
+    parts.push(`${counted(waiting, "customer is", "customers are")} waiting for your answer. You can't accept them after this. Accept them first, or reject them so their booking fee is refunded.`);
+  }
+  if (booked) {
+    parts.push(`${counted(booked, "accepted visit is", "accepted visits are")} not finished. ${kind === "account"
+      ? "You can't complete or cancel them once you're signed out."
+      : "They stay in Inspections, and you still need to complete or cancel them."}`);
+  }
+  if (requested) {
+    parts.push(`You have ${counted(requested, "open inspection request", "open inspection requests")} of your own. Cancel before the visit if you want your booking fee back.`);
+  }
+  return parts.length ? parts.join("\n\n") : null;
+}
+
 /** Appointments must be in the future. */
 export const isFutureAppointment = (value: Date | null | undefined, now = Date.now()) =>
   !!value && Number.isFinite(value.getTime()) && value.getTime() > now;

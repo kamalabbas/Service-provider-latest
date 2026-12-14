@@ -8,6 +8,7 @@ import { PrimaryButton } from "@/components/ui/PrimaryButton";
 import { Screen } from "@/components/ui/Screen";
 import { Spacing } from "@/constants/Theme";
 import { useInspection, useInspectionActions } from "@/hooks/useInspections";
+import { useBlockingQuote } from "@/hooks/useQuotes";
 import { useReferenceChoices } from "@/hooks/useReferenceChoices";
 import { useAuthStore } from "@/stores/authStore";
 import { useToastStore } from "@/stores/toastStore";
@@ -31,6 +32,8 @@ export default function InspectionScreen() {
   const { data: inspection, isLoading } = useInspection(inspectionId);
   const regions = useReferenceChoices("regions");
   const actions = useInspectionActions(inspectionId ?? 0);
+  const canQuote = !!inspection && canIssueQuoteFor(inspection, user);
+  const sentQuote = useBlockingQuote(inspectionId ?? 0, canQuote);
   const [prompt, setPrompt] = useState<"reject" | "cancel" | null>(null);
 
   if (isLoading) return <Screen hasHeader><Loader visible overlay={false} message="Loading the inspection…" /></Screen>;
@@ -129,10 +132,19 @@ export default function InspectionScreen() {
       ) : null}
 
       <View style={styles.actions}>
-        {canIssueQuoteFor(inspection, user) ? (
+        {canQuote && sentQuote.quote ? (
+          <PrimaryButton
+            title={sentQuote.quote.status === "accepted" ? "View accepted quote" : "View sent quote"}
+            leftIcon="document-text-outline"
+            onPress={() => router.push({ pathname: "/(dashboard)/(quotes)/[id]", params: { id: String(sentQuote.quote!.id) } }, { withAnchor: true })}
+          />
+        ) : canQuote ? (
           <PrimaryButton
             title="Send a quote"
             leftIcon="document-text-outline"
+            // If the check fails the server still refuses a second quote.
+            loading={!sentQuote.ready && !sentQuote.failed}
+            disabled={!sentQuote.ready && !sentQuote.failed}
             onPress={() => router.push({ pathname: "/(dashboard)/(quotes)/new", params: { inspectionId: String(inspection.id) } }, { withAnchor: true })}
           />
         ) : null}

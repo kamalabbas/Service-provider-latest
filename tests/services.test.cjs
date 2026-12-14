@@ -154,3 +154,23 @@ test('guide 27: provider reviews are read per discovered service, 10 per page by
   ]);
   assert.throws(() => service.getServiceReviews(0), /database ID/);
 });
+
+test("search visibility: next step, and listings hidden by a missing occupation", () => {
+  const form = load("utility/serviceForm.ts");
+  const listing = (id, occupationCode, archivedAtUtc = null) => ({ id, occupationCode, archivedAtUtc });
+  const step = over => form.visibilityStep({ hasBusiness: true, services: [listing(1, "plumbing")], profileCodes: ["plumbing"], subscribed: true, ...over });
+  assert.equal(step(), null);
+  assert.equal(step({ hasBusiness: false }), "business");
+  assert.equal(step({ services: [] }), "service");
+  assert.equal(step({ services: [listing(1, "plumbing", "2026-01-01T00:00:00Z")] }), "service");
+  assert.equal(step({ profileCodes: ["roofing"] }), "occupation");
+  assert.equal(step({ profileCodes: null }), null);
+  assert.equal(step({ subscribed: false }), "plan");
+  // One listing still found is enough.
+  assert.equal(step({ services: [listing(1, "plumbing"), listing(2, "roofing")] }), null);
+
+  const services = [listing(1, "plumbing"), listing(2, "roofing"), listing(3, "roofing", "2026-01-01T00:00:00Z"), listing(4, "tiling")];
+  const hidden = (before, after) => form.newlyHiddenListings(services, before, after).map(item => item.id).join();
+  assert.equal(hidden(["plumbing", "roofing"], ["plumbing"]), "2");
+  assert.equal(hidden(["plumbing"], ["plumbing"]), "");
+});

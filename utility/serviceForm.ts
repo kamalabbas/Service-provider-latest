@@ -70,6 +70,30 @@ export function allowedOccupationCodes(userTypeCode: string | null | undefined, 
   return userTypeCode === "tradeperson" ? profileOccupationCodes : null;
 }
 
+type Listing = Pick<ServiceListing, "occupationCode" | "archivedAtUtc">;
+
+/**
+ * Active listings left out of search because their occupation isn't on the trader's profile.
+ * `profileCodes` null means the profile isn't known yet, so nothing is reported.
+ */
+export const hiddenListings = <T extends Listing>(services: readonly T[], profileCodes: readonly string[] | null): T[] =>
+  profileCodes === null ? [] : services.filter((service) => !service.archivedAtUtc && !profileCodes.includes(service.occupationCode));
+
+/** Listings that saving these occupations would newly hide. */
+export const newlyHiddenListings = <T extends Listing>(services: readonly T[], before: readonly string[], after: readonly string[]): T[] =>
+  hiddenListings(services, after).filter((service) => before.includes(service.occupationCode));
+
+export type VisibilityStep = "business" | "service" | "occupation" | "plan";
+
+/** The next thing a trader must do to appear in customer search, or null when they do. */
+export function visibilityStep(state: { hasBusiness: boolean; services: readonly Listing[]; profileCodes: readonly string[] | null; subscribed: boolean }): VisibilityStep | null {
+  const active = state.hasBusiness ? state.services.filter((service) => !service.archivedAtUtc) : [];
+  if (!state.hasBusiness) return "business";
+  if (active.length === 0) return "service";
+  if (hiddenListings(active, state.profileCodes).length === active.length) return "occupation";
+  return state.subscribed ? null : "plan";
+}
+
 /** Ratings: null average means no ratings, not zero stars. */
 export function ratingText(average: number | null | undefined, count: number): string {
   if (average == null || count === 0) return "No ratings yet";

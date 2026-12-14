@@ -1,4 +1,5 @@
 import { ThemedText } from "@/components/ThemedText";
+import { OpenJobsNotice } from "@/components/inspection/OpenJobsNotice";
 import { VisibilityPrompt } from "@/components/business/VisibilityPrompt";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { ListRow, ListSection } from "@/components/ui/ListSection";
@@ -9,10 +10,12 @@ import { PrimaryButton } from "@/components/ui/PrimaryButton";
 import { Screen } from "@/components/ui/Screen";
 import { Spacing } from "@/constants/Theme";
 import { useArchiveMyBusiness, useBusinessAccess, useMyBusiness, useUploadMyBusinessPicture } from "@/hooks/useBusiness";
+import { useOpenInspections } from "@/hooks/useOpenInspections";
 import { useReferenceChoices } from "@/hooks/useReferenceChoices";
 import { useToastStore } from "@/stores/toastStore";
 import { BUSINESS_OWNER_TYPES, canArchiveOwnBusiness, canManageOwnBusiness, canViewOwnBusiness } from "@/utility/access";
 import { formatRegistrationNumber } from "@/utility/businessForm";
+import { openJobsWarning } from "@/utility/inspectionRules";
 import { referenceLabel } from "@/utility/referenceOptions";
 import { useRouter } from "expo-router";
 import { useState } from "react";
@@ -33,6 +36,7 @@ export default function BusinessScreen() {
   const upload = useUploadMyBusinessPicture();
   const archive = useArchiveMyBusiness();
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const jobs = useOpenInspections("provider", confirmArchive);
   const canManage = canManageOwnBusiness(user, userTypeCode);
 
   if (member.isLoading || isLoading) {
@@ -115,6 +119,11 @@ export default function BusinessScreen() {
         title="Delete this business?"
         message={ARCHIVE_EFFECTS}
         confirmLabel="Delete"
+        customContent={
+          <OpenJobsNotice ready={jobs.ready} failed={jobs.failed}
+            message={openJobsWarning("business", jobs.inspections.filter((job) => job.businessId === business.id), user?.id)} />
+        }
+        confirmDisabled={!jobs.ready && !jobs.failed}
         isLoading={archive.isPending}
         onConfirm={archiveBusiness}
         onCancel={() => setConfirmArchive(false)}

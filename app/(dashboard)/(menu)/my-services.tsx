@@ -7,6 +7,7 @@ import { Screen } from "@/components/ui/Screen";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Spacing } from "@/constants/Theme";
 import { useBusinessAccess, useMyBusiness } from "@/hooks/useBusiness";
+import { useSearchVisibility } from "@/hooks/useSearchVisibility";
 import { useMyServices } from "@/hooks/useServices";
 import { canManageOwnServices, canViewOwnServices } from "@/utility/access";
 import { useRouter } from "expo-router";
@@ -24,6 +25,7 @@ export default function MyServicesScreen() {
   const { user, member, userTypeCode } = useBusinessAccess();
   const { data: business, isLoading: businessLoading } = useMyBusiness();
   const { data: services = [], isLoading } = useMyServices();
+  const { hiddenIds } = useSearchVisibility();
   const [filter, setFilter] = useState<"active" | "archived">("active");
 
   if (!member.isLoading && !canViewOwnServices(user, userTypeCode)) {
@@ -61,7 +63,7 @@ export default function MyServicesScreen() {
               key={service.id}
               icon={service.archivedAtUtc ? "trash-outline" : "construct-outline"}
               title={service.title}
-              subtitle={`${service.occupationName} · ${service.suburb}`}
+              subtitle={`${service.occupationName} · ${service.suburb}${hiddenIds.includes(service.id) ? " · Hidden from search: not on your profile" : ""}`}
               onPress={() => router.push({ pathname: "/(dashboard)/(menu)/my-service", params: { id: String(service.id) } })}
             />
           ))}

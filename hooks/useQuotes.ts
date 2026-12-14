@@ -16,7 +16,9 @@ import {
 } from "@/services/quoteService";
 import { useAuthStore } from "@/stores/authStore";
 import { canManageQuotesAsAdmin, canViewQuotes } from "@/utility/access";
+import { blockingQuote } from "@/utility/quoteRules";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAllPages } from "./useAllPages";
 
 const PAGE_SIZE = 20;
 
@@ -28,16 +30,23 @@ export const quoteKeys = {
   admin: (accountId: string | null) => [...quoteKeys.all(accountId), "admin"] as const,
 };
 
-export function useMyQuotes(filters: QuoteListFilters) {
+export function useMyQuotes(filters: QuoteListFilters, enabled = true) {
   const user = useAuthStore((state) => state.user);
   return useInfiniteQuery({
     queryKey: quoteKeys.list(user?.id ?? null, filters),
     queryFn: ({ pageParam, signal }) => listMyQuotes(filters, pageParam, PAGE_SIZE, signal),
     initialPageParam: 1,
     getNextPageParam: (last, _pages, page) => (last.data?.hasMore ? page + 1 : undefined),
-    enabled: canViewQuotes(user),
+    enabled: enabled && canViewQuotes(user),
     select: (data) => data.pages.flatMap((page) => page.data?.items ?? []),
   });
+}
+
+/** The quote that blocks another one for this inspection, if any (one open or accepted quote each). */
+export function useBlockingQuote(inspectionId: number, enabled = true) {
+  const quotes = useMyQuotes({ side: "provider" }, enabled);
+  const quote = blockingQuote(quotes.data ?? [], inspectionId);
+  return { quote, ...useAllPages(quotes, quote !== null) };
 }
 
 export function useQuote(quoteId: number | null) {
@@ -74,9 +83,12 @@ export function useQuoteActions(quoteId: number) {
 export function useCreateQuote() {
   const queryClient = useQueryClient();
   const accountId = useAuthStore((state) => state.user?.id ?? null);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: quoteKeys.all(accountId) });
   return useMutation({
     mutationFn: (body: CreateQuoteRequest) => createQuote(body),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: quoteKeys.all(accountId) }),
+    onSuccess: refresh,
+    // A refusal can mean a quote already exists (or a timed-out send landed): show it.
+    onError: () => { void refresh(); },
   });
 }
 

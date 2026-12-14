@@ -10,8 +10,9 @@ import { PrimaryButton } from "@/components/ui/PrimaryButton";
 import { Screen } from "@/components/ui/Screen";
 import { Radius, Spacing } from "@/constants/Theme";
 import { useBusinessAccess, useMyBusiness } from "@/hooks/useBusiness";
-import { useCardAllowances, useMyCardRequests } from "@/hooks/useCardRequests";
-import { useCard, useMyCards } from "@/hooks/useCards";
+import { useCardAllowances } from "@/hooks/useCardRequests";
+import { useCard } from "@/hooks/useCards";
+import { useCardStanding } from "@/hooks/useCardStanding";
 import { useMyEmployees } from "@/hooks/useEmployees";
 import { usePaymentFlow } from "@/hooks/usePayments";
 import { useMyProfile } from "@/hooks/useProfile";
@@ -21,7 +22,7 @@ import { mapApiValidation } from "@/services/apiError";
 import { startCardCheckout } from "@/services/cardRequestService";
 import { listPendingOperations } from "@/services/paymentFlow";
 import { canViewEmployees } from "@/utility/access";
-import { REPLACEMENT_EFFECTS, REPLACEMENT_LABELS, currentCardFor } from "@/utility/cardRules";
+import { REPLACEMENT_BLOCK_TEXT, REPLACEMENT_EFFECTS, REPLACEMENT_LABELS, cardActions, currentCardFor, replacementBlock } from "@/utility/cardRules";
 import { DELIVERY_FIELDS, canRequestEmployeeCard, canRequestPersonalCard, hasOpenCardRequest, profileDeliveryAddress } from "@/utility/cardRequestRules";
 import { employeeName } from "@/utility/employeeForm";
 import { formatMinor } from "@/utility/paymentRules";
@@ -49,8 +50,7 @@ export default function NewCardRequestScreen() {
   const previous = useCard(previousCardId);
   const isEmployee = params.kind === "employee" || previous.data?.subjectType === "employee";
   const employees = useMyEmployees({}, 100);
-  const cards = useMyCards({});
-  const requests = useMyCardRequests(isEmployee ? { subjectType: "employee" } : { subjectType: "personal" });
+  const standing = useCardStanding();
   const [employeeId, setEmployeeId] = useState(params.employeeId ?? "");
   const [consent, setConsent] = useState(false);
   const muted = useThemeColor({}, "muted");
@@ -71,9 +71,19 @@ export default function NewCardRequestScreen() {
     return () => { active = false; };
   }, [accountId, resume]);
 
-  const loading = member.isLoading || profile.isLoading || allowances.isLoading || (previousCardId !== null && previous.isLoading) || cards.isLoading || requests.isLoading ||
+  const loading = member.isLoading || profile.isLoading || allowances.isLoading || (previousCardId !== null && previous.isLoading) || (!standing.ready && !standing.failed) ||
     (isEmployee && (business.isLoading || employees.isLoading));
   if (loading) return <Screen hasHeader><Loader visible overlay={false} message="Loading…" /></Screen>;
+
+  // Without the full history a second request could slip through, so nothing is offered.
+  if (!standing.ready && !flow.operationId) {
+    return (
+      <Screen hasHeader>
+        <Notice tone="warning" message="We couldn't check your card requests." style={styles.spaced} />
+        <PrimaryButton title="Try again" variant="secondary" onPress={standing.refetch} />
+      </Screen>
+    );
+  }
 
   const allowance = allowances.data;
   const replacing = previousCardId !== null && reason !== null && !!previous.data;
@@ -86,8 +96,7 @@ export default function NewCardRequestScreen() {
     return <Screen hasHeader><Notice tone="warning" message="Add your business first. Employee cards are for your active business's employees." /></Screen>;
   }
 
-  const cardList = cards.data ?? [];
-  const requestList = requests.data ?? [];
+  const { cards: cardList, requests: requestList } = standing;
   // A new card is only for someone with no current card and no open request; anyone who already
   // has a card gets a replacement from that card instead.
   const needsNewCard = (subjectId: number | null) =>
@@ -97,6 +106,19 @@ export default function NewCardRequestScreen() {
   const subjectEmployeeId = replacing ? previous.data!.employeeId ?? null : isEmployee ? positive(employeeId) : null;
   const selected = activeEmployees.find((employee) => employee.id === subjectEmployeeId) ?? null;
 
+  // Replacement: one at a time, from the newest card, and only for a reason that applies to it.
+  if (replacing && !flow.operationId && !flow.submitting) {
+    const block = replacementBlock(previous.data!, cardList, requestList);
+    if (block || !cardActions(previous.data!, user, userTypeCode).replacementReasons.includes(reason!)) {
+      return (
+        <Screen hasHeader title="Replacement card">
+          <Notice tone="info" style={styles.spaced} message={block ? REPLACEMENT_BLOCK_TEXT[block] : "This card can't be replaced for this reason right now."} />
+          <PrimaryButton title="Go to Membership cards" variant="secondary" onPress={() => router.replace("/(dashboard)/(menu)/cards")} />
+        </Screen>
+      );
+    }
+  }
+
   // Personal: an existing card or open request means there's nothing new to request here.
   const ownCard = !replacing && !isEmployee ? currentCardFor(cardList, {}) : null;
   // Not once a payment has started: its own request would otherwise hide the result.
@@ -104,7 +126,7 @@ export default function NewCardRequestScreen() {
     return (
       <Screen hasHeader title="My membership card">
         <Notice tone="info" style={styles.spaced} message={ownCard
-          ? "You already have a membership card. If it's lost, damaged or expiring, request a replacement from the card."
+          ? "You already have a membership card. If it's lost, stolen or expiring, request a replacement from the card."
           : "You already have a card request in progress. You can follow it under Membership cards."} />
         {ownCard ? (
           <PrimaryButton title="Open my card" leftIcon="card-outline"

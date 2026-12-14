@@ -41,14 +41,14 @@ export const inspectionKeys = {
   admin: (accountId: string | null) => [...inspectionKeys.all(accountId), "admin"] as const,
 };
 
-export function useMyInspections(filters: InspectionListFilters) {
+export function useMyInspections(filters: InspectionListFilters, enabled = true) {
   const user = useAuthStore((state) => state.user);
   return useInfiniteQuery({
     queryKey: inspectionKeys.list(user?.id ?? null, filters),
     queryFn: ({ pageParam, signal }) => listMyInspections(filters, pageParam, PAGE_SIZE, signal),
     initialPageParam: 1,
     getNextPageParam: (last, _pages, page) => (last.data?.hasMore ? page + 1 : undefined),
-    enabled: canViewInspections(user),
+    enabled: enabled && canViewInspections(user),
     select: (data) => data.pages.flatMap((page) => page.data?.items ?? []),
   });
 }

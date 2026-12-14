@@ -150,3 +150,16 @@ test('countdown text and safe PDF file names', () => {
   assert.equal(rules.isQuoteOpen(quote(), now), true);
   assert.equal(rules.quotePdfFileName('Q-2030/0001'), 'Q-2030_0001.pdf');
 });
+
+test("an accepted or still-open quote blocks another for the same inspection", () => {
+  const now = Date.parse("2026-12-14T00:00:00Z");
+  const quote = (id, status, extra = {}) => ({ id, inspectionId: 4, status, expiresAtUtc: "2026-12-20T00:00:00Z", ...extra });
+  const blocking = quotes => rules.blockingQuote(quotes, 4, now)?.id ?? null;
+  assert.equal(blocking([]), null);
+  assert.equal(blocking([quote(1, "pending")]), 1);
+  assert.equal(blocking([quote(1, "pending"), quote(2, "accepted")]), 2);
+  // These can be replaced, and other inspections never count.
+  assert.equal(blocking([quote(1, "rejected"), quote(2, "withdrawn"), quote(3, "expired")]), null);
+  assert.equal(blocking([quote(1, "pending", { expiresAtUtc: "2026-12-13T00:00:00Z" })]), null);
+  assert.equal(blocking([quote(1, "pending", { inspectionId: 5 })]), null);
+});

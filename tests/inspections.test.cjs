@@ -165,3 +165,29 @@ test('request form: prefilled from the profile, explicit address, optional note'
   assert.deepEqual(plain(rules.toCreateInspectionRequest(9, { ...values, note: '  ' })), { serviceId: 9, ...values, note: null });
   assert.equal(plain(rules.inspectionRequestValues(null)).streetAddress, '');
 });
+
+test("a worker with another accepted visit within two hours is a clash", () => {
+  const visit = (id, scheduledAtUtc, extra = {}) => ({ id, status: "accepted", scheduledAtUtc, assignedEmployee: { id: 7 }, ...extra });
+  const clash = (visits, worker = 7, at = "2026-12-20T10:00:00Z") => rules.workerClash(visits, worker, at, 1)?.id ?? null;
+  assert.equal(clash([visit(2, "2026-12-20T11:30:00Z")]), 2);
+  assert.equal(clash([visit(2, "2026-12-20T11:30:00Z"), visit(3, "2026-12-20T10:00:00Z")]), 3);
+  assert.equal(clash([visit(2, "2026-12-20T12:00:00Z")]), null);
+  assert.equal(clash([visit(1, "2026-12-20T10:00:00Z")]), null);
+  assert.equal(clash([visit(2, "2026-12-20T10:00:00Z", { assignedEmployee: { id: 8 } })]), null);
+  assert.equal(clash([visit(2, "2026-12-20T10:00:00Z", { status: "pending" })]), null);
+  assert.equal(clash([visit(2, "2026-12-20T10:00:00Z")], null), null);
+  assert.equal(clash([visit(2, "2026-12-20T10:00:00Z")], 7, null), null);
+});
+
+test("deleting or deactivating warns about open jobs only", () => {
+  const job = (status, mine = true) => ({ status, providerUserId: mine ? 1 : 2, requesterUserId: mine ? 2 : 1 });
+  assert.equal(rules.openJobsWarning("service", [], "1"), null);
+  assert.equal(rules.openJobsWarning("service", [job("completed"), job("cancelled"), job("pending", false)], "1"), null);
+  const service = rules.openJobsWarning("service", [job("pending"), job("pending"), job("accepted")], "1");
+  assert.match(service, /2 customers are waiting/);
+  assert.match(service, /1 accepted visit is not finished/);
+  assert.match(service, /stay in Inspections/);
+  const account = rules.openJobsWarning("account", [job("accepted"), job("pending", false)], "1");
+  assert.match(account, /signed out/);
+  assert.match(account, /1 open inspection request of your own/);
+});

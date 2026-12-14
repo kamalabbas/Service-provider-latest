@@ -2,7 +2,7 @@ import { Radius, Shadow, Spacing } from "@/constants/Theme";
 import { useThemeColor } from "@/hooks/useThemeColor";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { ComponentProps } from "react";
-import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { ThemedText } from "../ThemedText";
 import { PrimaryButton } from "./PrimaryButton";
 
@@ -60,8 +60,13 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           ) : null}
           <ThemedText type="headline" style={styles.title}>{title}</ThemedText>
 
-          {message ? <ThemedText type="callout" tone="muted" style={styles.message}>{message}</ThemedText> : null}
-          {customContent ? <View style={styles.custom}>{customContent}</View> : null}
+          {/* Long warnings scroll on small phones, so the buttons always stay on screen. */}
+          {message || customContent ? (
+            <ScrollView style={styles.body} alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">
+              {message ? <ThemedText type="callout" tone="muted" style={styles.message}>{message}</ThemedText> : null}
+              {customContent ? <View style={styles.custom}>{customContent}</View> : null}
+            </ScrollView>
+          ) : null}
 
           <View style={styles.buttonRow}>
             <PrimaryButton title={cancelLabel} variant="secondary" size="md" onPress={onCancel} disabled={isLoading} style={styles.button} />
@@ -93,6 +98,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     width: "100%",
     maxWidth: 400,
+    maxHeight: "90%",
     alignSelf: "center",
   },
   iconWrap: {
@@ -106,6 +112,11 @@ const styles = StyleSheet.create({
   title: {
     textAlign: "center",
     marginBottom: Spacing.sm,
+  },
+  body: {
+    width: "100%",
+    flexGrow: 0,
+    flexShrink: 1,
   },
   message: {
     textAlign: "center",
