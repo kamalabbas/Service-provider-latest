@@ -21,7 +21,7 @@ import { useAuthStore } from "@/stores/authStore";
 import { useToastStore } from "@/stores/toastStore";
 import { canDeletePayments, canManagePayments, canViewPayments } from "@/utility/access";
 import {
-  CHANNEL_NAMES, formatMinor, planAction, planPrice, planProductId, planSaleChannel, plansForMember, renewalReminder,
+  CHANNEL_NAMES, formatMinor, planAction, planPrice, planProductId, planSaleChannel, plansForMember, renewalReminder, storePlansMissing,
   STORE_RETRY_MESSAGE, storePurchaseErrorMessage, SUBSCRIPTION_STATUS_LABELS, subscriptionSummary, type PlanAction,
 } from "@/utility/paymentRules";
 import { UUID_PATTERN } from "@/utility/uuid";
@@ -110,7 +110,7 @@ export default function BillingScreen() {
   const recoverStore = useStorePurchaseRecovery();
 
   const allPlans = plans.data ?? [];
-  const channel = planSaleChannel(allPlans, Platform.OS);
+  const channel = planSaleChannel(Platform.OS);
   const storeName = CHANNEL_NAMES[channel] ?? channel;
   const inStore = channel !== "stripe";
   const storePrices = useStorePrices(inStore ? allPlans.map((plan) => planProductId(plan, channel)).filter((id): id is string => !!id) : []);
@@ -252,6 +252,7 @@ export default function BillingScreen() {
 
       <ThemedText type="label" tone="muted" style={styles.label}>PLANS</ThemedText>
       {planList.length === 0 ? <Notice message="No plans are available right now." style={styles.spaced} /> : null}
+      {storePlansMissing(planList, channel) ? <Notice message={`Plans aren't on sale in ${storeName} yet. Please check again later.`} style={styles.spaced} /> : null}
       {planList.map((plan) => {
         const action = planAction(plan, data, channel);
         const price = priceText(plan);

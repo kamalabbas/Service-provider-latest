@@ -115,12 +115,17 @@ export const STORE_CHANNELS: Record<string, string> = { ios: "app_store", androi
 export const CHANNEL_NAMES: Record<string, string> = { stripe: "card (Stripe)", app_store: "the App Store", google_play: "Google Play" };
 
 /**
- * How plans are sold on this phone: through its store once the backend publishes a store price
- * with a product ID, otherwise through Stripe (until request 7 is live).
+ * How plans are sold here. Apple and Google don't allow another way to pay for in-app plans, so a
+ * phone sells them only through its own store, never Stripe: a plan without a store product ID
+ * is shown as not available. Stripe is used only off the phone.
  */
-export function planSaleChannel(plans: readonly Pick<PaymentPlan, "prices">[], platform: string): string {
-  const store = STORE_CHANNELS[platform];
-  return store && plans.some((plan) => !!planPrice(plan, store)?.productId) ? store : "stripe";
+export function planSaleChannel(platform: string | undefined): string {
+  return (platform && STORE_CHANNELS[platform]) || "stripe";
+}
+
+/** True when this phone's store has none of the plans yet (the backend hasn't published them). */
+export function storePlansMissing(plans: readonly Pick<PaymentPlan, "prices">[], channel: string): boolean {
+  return channel !== "stripe" && plans.length > 0 && !plans.some((plan) => !!planProductId(plan, channel));
 }
 
 /** Paid in the store, but our server hasn't confirmed it: it is re-sent automatically. */
@@ -229,7 +234,8 @@ export function subscriptionSummary(subscription: PaymentSubscription, plans: re
 /** A reminder when renewal is open and nothing is prepaid yet; null otherwise. */
 export function renewalReminder(account: Pick<PaymentAccount, "subscription"> | null | undefined, platform?: string): string | null {
   const term = activeSubscription(account?.subscription);
-  const renewable = term && (term.channel === "stripe" || (!!platform && term.channel === STORE_CHANNELS[platform]));
+  // Only a term bought through this device's channel can be renewed here.
+  const renewable = term && term.channel === planSaleChannel(platform);
   if (!term || !renewable || !term.canRenew || term.upcomingPlanCode) return null;
   const until = term.paidUntilUtc ? new Date(term.paidUntilUtc).toLocaleDateString() : "soon";
   return `Your plan ends on ${until}. Renew now to keep your benefits.`;

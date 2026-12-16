@@ -232,11 +232,14 @@ test('provider price list: current route', async () => {
 test('store plans (request 7): sold through the phone store once published, whole years only', () => {
   const stored = (code, channel = 'google_play') => plan(code, { prices: [...plan(code).prices,
     { id: 2, channel, productId: `${code}_year`, amountMinor: code === 'provider' ? 5000 : 100, currency: 'AUD', isPublished: true, createdAtUtc: 'x' }] });
-  assert.equal(rules.planSaleChannel([plan('provider')], 'android'), 'stripe', 'Stripe until the backend publishes store prices');
-  assert.equal(rules.planSaleChannel([stored('provider')], 'android'), 'google_play');
-  assert.equal(rules.planSaleChannel([stored('provider', 'app_store')], 'ios'), 'app_store');
-  assert.equal(rules.planSaleChannel([stored('provider')], 'ios'), 'stripe', 'Only the phone store');
-  assert.equal(rules.planSaleChannel([stored('provider')], 'web'), 'stripe');
+  assert.equal(rules.planSaleChannel('android'), 'google_play', 'Phones never fall back to Stripe');
+  assert.equal(rules.planSaleChannel('ios'), 'app_store');
+  assert.equal(rules.planSaleChannel('web'), 'stripe');
+  assert.equal(rules.planSaleChannel(undefined), 'stripe');
+  assert.equal(rules.planAction(plan('provider'), null, 'google_play'), 'unavailable', 'No store product: not for sale');
+  assert.equal(rules.storePlansMissing([plan('provider')], 'google_play'), true);
+  assert.equal(rules.storePlansMissing([stored('provider')], 'google_play'), false);
+  assert.equal(rules.storePlansMissing([plan('provider')], 'stripe'), false);
   assert.equal(rules.planProductId(stored('provider'), 'google_play'), 'provider_year');
   assert.equal(rules.planProductId(stored('provider'), 'stripe'), null);
   assert.equal(rules.planAction(stored('provider'), { subscription: null }, 'google_play'), 'subscribe');
@@ -246,6 +249,7 @@ test('store plans (request 7): sold through the phone store once published, whol
   assert.equal(rules.planAction(stored('provider'), sub({ planCode: 'provider', canRenew: true }), 'google_play'), 'unavailable', 'A Stripe term ends first');
   assert.match(rules.renewalReminder(sub({ channel: 'google_play', canRenew: true }), 'android'), /Renew now/);
   assert.equal(rules.renewalReminder(sub({ channel: 'google_play', canRenew: true }), 'ios'), null);
+  assert.equal(rules.renewalReminder(sub({ canRenew: true }), 'android'), null, 'A Stripe term is not renewed on a phone');
   assert.match(rules.storePurchaseErrorMessage({ code: 'STORE_PURCHASE_USED' }), /another account/);
   assert.match(rules.storePurchaseErrorMessage({}), /Don't buy again/);
 });
