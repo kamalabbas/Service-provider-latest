@@ -13,7 +13,7 @@ import {
   removeSavedCard,
   setDefaultSavedCard,
 } from "@/services/paymentService";
-import { loadStorePrices, recoverStorePurchases, storeAvailable } from "@/services/storePurchases";
+import { loadStorePrices, recoverStorePurchases, storeAvailable, type StoreProduct } from "@/services/storePurchases";
 import { useAuthStore } from "@/stores/authStore";
 import { canManagePayments, canViewPayments } from "@/utility/access";
 import { isOperationSettled } from "@/utility/paymentRules";
@@ -125,12 +125,12 @@ export function usePaymentOperation(operationId: string | null) {
 }
 
 /** The stores' own price text for plan products (backend request 7); empty until loaded. */
-export function useStorePrices(productIds: readonly string[]) {
-  const ids = [...productIds].sort();
+export function useStorePrices(products: readonly StoreProduct[]) {
+  const items = [...products].sort((a, b) => a.productId.localeCompare(b.productId));
   return useQuery({
-    queryKey: ["store-prices", ...ids],
-    queryFn: () => loadStorePrices(ids),
-    enabled: ids.length > 0 && storeAvailable(),
+    queryKey: ["store-prices", ...items.map((item) => `${item.productId}:${item.basePlanId ?? ""}`)],
+    queryFn: () => loadStorePrices(items),
+    enabled: items.length > 0 && storeAvailable(),
     staleTime: 60 * 60 * 1000,
     retry: 1,
   });

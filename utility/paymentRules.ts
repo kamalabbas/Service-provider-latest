@@ -1,4 +1,4 @@
-import type { PaymentAccount, PaymentOperation, PaymentPlan, PaymentSubscription, PlanCode } from "@/interfaces/payment.interface";
+import type { PaymentAccount, PaymentOperation, PaymentPlan, PaymentSubscription } from "@/interfaces/payment.interface";
 
 /** Integer cents to "AUD 5.00" (guide 28: show the currency code, Australian format on every phone); zero and refunds display too. */
 export function formatMinor(amountMinor: number | null | undefined, currency = "AUD", locale = "en-AU"): string {
@@ -77,12 +77,10 @@ export interface OperationView {
 
 /** What to tell the member about an operation, in plain language. */
 export function operationView(operation: Pick<PaymentOperation, "status" | "refundRequired" | "errorCode"> & Partial<Pick<PaymentOperation, "amountMinor" | "accessEndsAtUtc" | "refundStatus">>): OperationView {
-  // Guide 23: annual access says until when; a cheap upgrade completes at once for free.
+  // A plan purchase says until when its paid year runs.
   if (operation.status === "succeeded" && !operation.refundRequired && operation.accessEndsAtUtc) {
     const until = new Date(operation.accessEndsAtUtc).toLocaleDateString();
-    return operation.amountMinor === 0
-      ? { title: "Upgraded for free", text: `The difference was too small to charge. Your access runs until ${until}.`, tone: "success" }
-      : { title: "All done", text: `Your payment was confirmed. Your access runs until ${until}.`, tone: "success" };
+    return { title: "All done", text: `Your payment was confirmed. Your access runs until ${until}.`, tone: "success" };
   }
   if (operation.status === "succeeded" && operation.refundRequired && operation.refundStatus === "succeeded") {
     return { title: "Payment refunded", text: "We couldn't activate this purchase, so the full amount was refunded.", tone: "warning" };
@@ -109,7 +107,7 @@ export function planPrice(plan: Pick<PaymentPlan, "prices">, channel = "stripe")
   return plan.prices.find((price) => price.channel === channel && price.isPublished) ?? null;
 }
 
-/** Backend request 7: plans are sold through the phone's own store. */
+/** Guide 21: plans are sold through the phone's own store. */
 export const STORE_CHANNELS: Record<string, string> = { ios: "app_store", android: "google_play" };
 
 export const CHANNEL_NAMES: Record<string, string> = { stripe: "card (Stripe)", app_store: "the App Store", google_play: "Google Play" };
@@ -131,7 +129,7 @@ export function storePlansMissing(plans: readonly Pick<PaymentPlan, "prices">[],
 /** Paid in the store, but our server hasn't confirmed it: it is re-sent automatically. */
 export const STORE_RETRY_MESSAGE = "Your payment went through, but we couldn't confirm it yet. Don't buy again: we'll keep trying each time you open the app.";
 
-/** Backend request 7 refusals, shown in Billing (the endpoint doesn't toast). */
+/** Store purchase refusals, shown in Billing (the endpoint doesn't toast). */
 export function storePurchaseErrorMessage(error: { code?: string }): string {
   switch (error.code) {
     case "STORE_PURCHASE_INVALID":
@@ -140,6 +138,8 @@ export function storePurchaseErrorMessage(error: { code?: string }): string {
       return "This purchase is already linked to another account. Contact support if you need help.";
     case "PLAN_NOT_ELIGIBLE":
       return "This plan isn't available for your account type. If you were charged, contact support.";
+    case "PAYMENTS_UNAVAILABLE":
+      return "Payments are unavailable right now. Please try again later.";
     default:
       return STORE_RETRY_MESSAGE;
   }
@@ -150,33 +150,25 @@ export function planProductId(plan: Pick<PaymentPlan, "prices">, channel: string
   return channel === "stripe" ? null : planPrice(plan, channel)?.productId ?? null;
 }
 
-export const PLAN_RANK: Record<PlanCode, number> = { price_list: 1, provider: 2 };
+/** Fallback names when the plan list isn't loaded. */
+const PLAN_NAMES: Record<string, string> = { price_list: "Price list", provider: "Provider" };
 
 /**
- * Guide 23 annual terms (one-off payments, no automatic renewal):
- * - subscribe: no current term; buy a year.
- * - renew: the same plan, in the final 30 days (or after expiry), extending from the expiry.
- * - upgrade: Price list → Provider for the rest of the term (prorated; may be free).
- * - next_year: a lower plan bought during renewal, starting when the current term ends.
- * - current / prepaid / unavailable: nothing to buy.
+ * Guide 21 (V046) yearly plans renew automatically until cancelled:
+ * - subscribe: no current plan; buy one.
+ * - replace: the member type changed and the backend allows buying the other plan now; it
+ *   starts a new paid year and the time left on the old plan is lost.
+ * - current / unavailable: nothing to buy. Renewal happens by itself, so there is no renew step.
  */
-export type PlanAction = "subscribe" | "renew" | "upgrade" | "next_year" | "current" | "prepaid" | "unavailable";
+export type PlanAction = "subscribe" | "replace" | "current" | "unavailable";
 
 export function planAction(plan: PaymentPlan, account: Pick<PaymentAccount, "subscription"> | null | undefined, channel = "stripe"): PlanAction {
+  const current = activeSubscription(account?.subscription);
+  if (current?.planCode === plan.code) return "current";
   if (!plan.isAvailable || !plan.isEligible || !planPrice(plan, channel)) return "unavailable";
   if (channel !== "stripe" && !planProductId(plan, channel)) return "unavailable";
-  const current = activeSubscription(account?.subscription);
   if (!current) return "subscribe";
-  // A term is renewed through the channel it was bought on; another one waits for it to end.
-  if (current.channel !== channel) return "unavailable";
-  // The stores sell whole years only: no prorated upgrades or prepaid lower plans.
-  if (channel !== "stripe" && current.planCode !== plan.code) return "unavailable";
-  // One following term can be prepaid; once it is, nothing more can be bought ahead.
-  if (current.upcomingPlanCode) return current.upcomingPlanCode === plan.code ? "prepaid" : "unavailable";
-  if (current.planCode === plan.code) return current.canRenew ? "renew" : "current";
-  const higher = (PLAN_RANK[plan.code as PlanCode] ?? 0) > (PLAN_RANK[current.planCode as PlanCode] ?? 0);
-  if (higher) return current.canUpgrade ? "upgrade" : "unavailable";
-  return current.canRenew ? "next_year" : "unavailable";
+  return current.canReplace ? "replace" : "unavailable";
 }
 
 /** A term that grants (or held, while suspended) benefits now. */
@@ -213,33 +205,47 @@ export const FUNDING_LABELS: Record<string, string> = {
   complimentary: "Free inspection credit",
 };
 
-/** A short sentence about the paid term, renewal and any prepaid next term. */
+/** A short sentence about the paid term and whether it renews. */
 export function subscriptionSummary(subscription: PaymentSubscription, plans: readonly PaymentPlan[] = []): string {
-  const name = (code?: string | null) => plans.find((plan) => plan.code === code)?.name ?? code ?? "";
-  const date = (value?: string | null) => (value ? new Date(value).toLocaleDateString() : null);
-  const until = date(subscription.paidUntilUtc);
+  const name = (code?: string | null) => plans.find((plan) => plan.code === code)?.name ?? PLAN_NAMES[code ?? ""] ?? code ?? "";
+  const until = subscription.paidUntilUtc ? new Date(subscription.paidUntilUtc).toLocaleDateString() : null;
   if (subscription.status === "suspended" || subscription.status === "past_due") {
-    return "Your benefits are paused while a payment issue is reviewed. Contact support if you need help.";
+    return "Your benefits are paused while a payment issue is sorted out. Check your payment method in the store, or contact support.";
   }
-  if (subscription.status === "expired") return "Your access has ended. Buy a new year to get it back.";
-  const parts = [until ? `Paid until ${until}. It doesn't renew automatically.` : "Active."];
-  if (subscription.upcomingPlanCode) {
-    parts.push(`Next year is paid: ${name(subscription.upcomingPlanCode)} from ${date(subscription.upcomingStartsAtUtc) ?? until ?? "your expiry"} to ${date(subscription.upcomingPaidUntilUtc) ?? "a year later"}.`);
-  } else if (subscription.canRenew) {
-    parts.push("You can renew now; the new year starts when this one ends.");
-  }
+  if (!activeSubscription(subscription)) return "Your plan has ended. Subscribe again to get your benefits back.";
+  const store = CHANNEL_NAMES[subscription.channel] ?? "the store";
+  const parts = [subscription.autoRenews
+    ? `Renews automatically${until ? ` on ${until}` : ""}. You can cancel any time in ${subscription.channel === "stripe" ? "Billing" : store}.`
+    : `Paid until ${until ?? "the end of your term"}. It won't renew.`];
+  if (subscription.upcomingPlanCode) parts.push(`${name(subscription.upcomingPlanCode)} starts when this one ends.`);
   return parts.join(" ");
 }
 
-/** A reminder when renewal is open and nothing is prepaid yet; null otherwise. */
-export function renewalReminder(account: Pick<PaymentAccount, "subscription"> | null | undefined, platform?: string): string | null {
+const RENEWAL_NOTICE_DAYS = 30;
+
+/**
+ * Something the member needs to act on about their plan, or null: their member type changed and
+ * the plan must change (guide 21), or the plan ends within 30 days and won't renew.
+ */
+export function renewalReminder(account: Pick<PaymentAccount, "subscription" | "eligiblePlanCode"> | null | undefined, now = Date.now()): string | null {
   const term = activeSubscription(account?.subscription);
-  // Only a term bought through this device's channel can be renewed here.
-  const renewable = term && term.channel === planSaleChannel(platform);
-  if (!term || !renewable || !term.canRenew || term.upcomingPlanCode) return null;
-  const until = term.paidUntilUtc ? new Date(term.paidUntilUtc).toLocaleDateString() : "soon";
-  return `Your plan ends on ${until}. Renew now to keep your benefits.`;
+  if (!term) return null;
+  const until = term.paidUntilUtc ? new Date(term.paidUntilUtc).toLocaleDateString() : null;
+  if (term.replacementRequired) {
+    const next = PLAN_NAMES[account?.eligiblePlanCode ?? ""] ?? "new";
+    if (term.renewalOffRequired && term.channel === "app_store") {
+      return `Your member type changed, so you need the ${next} plan. Turn off your current plan's renewal in the App Store, then come back to Billing.`;
+    }
+    return term.canReplace
+      ? `Your member type changed, so you need the ${next} plan. You can buy it now (the time left on your current plan is lost) or when your current plan ends${until ? ` on ${until}` : ""}.`
+      : `Your member type changed, so your current plan won't renew. You can buy the ${next} plan when it ends${until ? ` on ${until}` : ""}.`;
+  }
+  if (term.autoRenews || term.upcomingPlanCode || !term.paidUntilUtc) return null;
+  const daysLeft = (new Date(term.paidUntilUtc).getTime() - now) / 86_400_000;
+  if (daysLeft > RENEWAL_NOTICE_DAYS) return null;
+  return `Your plan ends on ${until} and won't renew. Subscribe again in Billing to keep your benefits.`;
 }
+
 
 /**
  * Which plans a member is offered. Tradespeople only ever see Provider ($50, it includes the price

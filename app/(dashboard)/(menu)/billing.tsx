@@ -15,8 +15,8 @@ import { useSearchVisibility } from "@/hooks/useSearchVisibility";
 import { useThemeColor } from "@/hooks/useThemeColor";
 import type { PaymentOperation, PaymentPlan, PlanCode, SavedCard } from "@/interfaces/payment.interface";
 import { listPendingOperations, type PendingOperation } from "@/services/paymentFlow";
-import { setupSavedCard, startSubscriptionCheckout, upgradeSubscriptionPlan } from "@/services/paymentService";
-import { buyStoreProduct, finishStorePurchase, sendStorePurchase, STORE_PURCHASE_KIND, StorePurchaseError } from "@/services/storePurchases";
+import { cancelSubscriptionRenewal, setupSavedCard, startSubscriptionCheckout } from "@/services/paymentService";
+import { buyStoreSubscription, finishStorePurchase, openStoreSubscriptions, sendStorePurchase, STORE_PURCHASE_KIND, StorePurchaseError } from "@/services/storePurchases";
 import { useAuthStore } from "@/stores/authStore";
 import { useToastStore } from "@/stores/toastStore";
 import { canDeletePayments, canManagePayments, canViewPayments } from "@/utility/access";
@@ -31,20 +31,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 
 const ACTION_TITLES: Record<PlanAction, string> = {
-  subscribe: "Buy a year",
-  renew: "Renew for another year",
-  upgrade: "Upgrade",
-  next_year: "Choose for next year",
+  subscribe: "Subscribe",
+  replace: "Switch to this plan",
   current: "Your plan",
-  prepaid: "Next year paid",
   unavailable: "Not available",
 };
 
-const ACTION_NOTES: Partial<Record<PlanAction, string>> = {
-  subscribe: "One payment for one year of access. It doesn't renew automatically; you can renew in the last 30 days.",
-  renew: "One payment for another year. It starts when your current year ends, so you don't lose any days.",
-  upgrade: "You pay only the difference for the rest of your current year; your end date stays the same. Small differences are free.",
-  next_year: "One payment for next year on this plan. It starts when your current year ends; you keep your current benefits until then.",
+/** Guide 21: the price and renewal terms shown before consent. */
+const actionNote = (action: PlanAction, store: string) => {
+  const cancel = store === "stripe" ? "in Billing" : `in ${CHANNEL_NAMES[store] ?? "the store"}`;
+  if (action === "replace") return `This starts a new paid year on this plan straight away. Your current plan stops and the time left on it is lost. It renews every year until you cancel ${cancel}.`;
+  return `Billed once a year. It renews automatically every year until you cancel ${cancel}; cancelling keeps your benefits until the paid year ends.`;
 };
 
 /** On the Provider plan, but something else still keeps the trader out of search. */
@@ -54,13 +51,12 @@ const NOT_VISIBLE_YET = {
   occupation: "Your plan is active, but your services are hidden because their occupation isn't on your profile.",
 } as const;
 
-const BUYABLE: readonly PlanAction[] = ["subscribe", "renew", "upgrade", "next_year"];
+const BUYABLE: readonly PlanAction[] = ["subscribe", "replace"];
 
-// Guides 21/23: annual access bought with one-off payments (no automatic renewal), saved cards,
-// free credits and history. Card details are entered only on Stripe's page; the app shows the
-// verified outcome from the server. Stripe's return link (/billing?operationId=…) resumes here.
-// Backend request 7: once the backend publishes store prices, plans are bought through Apple or
-// Google instead (expo-iap); the backend verifies the purchase and the app finishes it after.
+// Guide 21: yearly plans that renew automatically, saved cards, free credits and history. On the
+// phones plans are bought only through Apple or Google (expo-iap): the backend opens the purchase,
+// verifies the store's proof and the app finishes it after. Cards and inspections use Stripe,
+// whose return link (/billing?operationId=…) resumes here; the app shows the verified outcome.
 export default function BillingScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ operationId?: string }>();
@@ -79,6 +75,7 @@ export default function BillingScreen() {
   const [pending, setPending] = useState<PendingOperation[]>([]);
   const [storeBuying, setStoreBuying] = useState(false);
   const [storeNote, setStoreNote] = useState<string | null>(null);
+  const [stoppingRenewal, setStoppingRenewal] = useState(false);
   const storePurchase = useRef<Purchase | null>(null);
   const muted = useThemeColor({}, "muted");
   const tint = useThemeColor({}, "tint");
@@ -101,19 +98,24 @@ export default function BillingScreen() {
     uncertainMessage: STORE_RETRY_MESSAGE,
     onSettled: (op) => {
       if (op.status !== "succeeded") return;
-      if (storePurchase.current) void finishStorePurchase(storePurchase.current);
+      void finishStorePurchase(storePurchase.current, op.id);
       storePurchase.current = null;
       showToast("Your plan is updated.", "success");
     },
   });
-  const flows = [subscriptionFlow, storeFlow, cardFlow, returnFlow];
+  // Stripe plans only; Apple and Google plans are cancelled in the store's own settings.
+  const cancelFlow = usePaymentFlow({ kind: "cancel-subscription", label: "Stop renewal", onSettled: (op) => { if (op.status === "succeeded") showToast("Your plan won't renew. You keep your benefits until it ends.", "success"); } });
+  const flows = [subscriptionFlow, storeFlow, cancelFlow, cardFlow, returnFlow];
   const recoverStore = useStorePurchaseRecovery();
 
   const allPlans = plans.data ?? [];
   const channel = planSaleChannel(Platform.OS);
   const storeName = CHANNEL_NAMES[channel] ?? channel;
   const inStore = channel !== "stripe";
-  const storePrices = useStorePrices(inStore ? allPlans.map((plan) => planProductId(plan, channel)).filter((id): id is string => !!id) : []);
+  const storePrices = useStorePrices(inStore ? allPlans.flatMap((plan) => {
+    const productId = planProductId(plan, channel);
+    return productId ? [{ productId, basePlanId: planPrice(plan, channel)?.basePlanId ?? null }] : [];
+  }) : []);
   const activeFlow = flows.find((flow) => flow.operationId || flow.submitting) ?? null;
 
   // Stripe sends the customer back to https://…/billing?operationId=…; resume that operation.
@@ -139,28 +141,28 @@ export default function BillingScreen() {
   const planList = plansForMember(allPlans, userTypeCode, data?.subscription);
   const busy = storeBuying || flows.some((flow) => flow.submitting || flow.polling);
   const chosenPrice = choice ? planPrice(choice.plan, channel) : null;
-  const reminder = renewalReminder(data, Platform.OS);
-  /** The store's own localised price when known, else the backend's amount. */
+  const reminder = renewalReminder(data);
+  /** The store's own localised price when known; the backend's amount only for Stripe. */
   const priceText = (plan: PaymentPlan) => {
     const price = planPrice(plan, channel);
     const productId = planProductId(plan, channel);
-    return (productId && storePrices.data?.[productId]) || (price ? formatMinor(price.amountMinor, price.currency) : null);
+    if (productId) return storePrices.data?.[productId] ?? null;
+    return price?.amountMinor != null ? formatMinor(price.amountMinor, price.currency) : null;
   };
 
-  const buyInStore = async (plan: PaymentPlan) => {
+  const buyInStore = async (plan: PaymentPlan, replacementAccepted: boolean) => {
     const productId = planProductId(plan, channel);
     if (!productId || !user?.id) return;
     setStoreBuying(true);
     setStoreNote(null);
     try {
-      const purchase = await buyStoreProduct(productId);
+      const { purchase, context } = await buyStoreSubscription(user.id, { productId, basePlanId: planPrice(plan, channel)?.basePlanId }, replacementAccepted);
       if (purchase.purchaseState !== "purchased") {
         setStoreNote(`${storeName} is still processing your payment. Your plan starts once it's paid; open Billing again to check.`);
         return;
       }
       storePurchase.current = purchase;
-      const accountId = user.id;
-      await storeFlow.start(purchase.purchaseToken ?? purchase.id, (requestId) => sendStorePurchase(purchase, accountId, requestId));
+      await storeFlow.start(context.contextId, () => sendStorePurchase(purchase, context.contextId));
     } catch (error) {
       if (error instanceof StorePurchaseError && error.alreadyOwned) {
         // Paid earlier but never confirmed: send it now instead of charging again.
@@ -178,16 +180,29 @@ export default function BillingScreen() {
 
   const buy = () => {
     if (!choice || !chosenPrice) return;
+    const replacementAccepted = choice.action === "replace";
     if (inStore) {
-      void buyInStore(choice.plan);
+      void buyInStore(choice.plan, replacementAccepted);
       setChoice(null);
       return;
     }
     const planCode = choice.plan.code as PlanCode;
-    void subscriptionFlow.start(`${choice.action}:${planCode}`, (requestId) => choice.action === "upgrade"
-      ? upgradeSubscriptionPlan({ requestId, consentAccepted: true })
-      : startSubscriptionCheckout({ requestId, consentAccepted: true, planCode }));
+    void subscriptionFlow.start(`${choice.action}:${planCode}`, (requestId) => startSubscriptionCheckout({ requestId, consentAccepted: true, planCode, replacementAccepted }));
     setChoice(null);
+  };
+
+  const stopRenewal = () => {
+    void cancelFlow.start("cancel", (requestId) => cancelSubscriptionRenewal({ requestId, consentAccepted: true }));
+    setStoppingRenewal(false);
+  };
+
+  const manageInStore = async () => {
+    const productId = allPlans.find((plan) => plan.code === data?.subscription?.planCode);
+    try {
+      await openStoreSubscriptions(data?.subscription?.manageUrl, productId ? planPrice(productId, data?.subscription?.channel)?.productId : null);
+    } catch {
+      setStoreNote(`Open ${CHANNEL_NAMES[data?.subscription?.channel ?? ""] ?? "the store"} to manage your subscription.`);
+    }
   };
 
   const addCard = () => {
@@ -203,7 +218,7 @@ export default function BillingScreen() {
 
   return (
     <Screen hasHeader title="Billing" subtitle={inStore
-      ? `Annual plans are paid through ${storeName}. Saved cards are for membership cards and inspections.`
+      ? `Yearly plans are paid through ${storeName}. Saved cards are for membership cards and inspections.`
       : "Annual plans, saved cards and payment history. Card details are entered only on Stripe's secure page."}>
       {activeFlow ? (
         <PaymentStatusPanel
@@ -223,7 +238,7 @@ export default function BillingScreen() {
         <ListSection title="Payments in progress">
           {pending.map((item) => (
             <ListRow key={item.operationId} icon="hourglass-outline" title={item.label} subtitle="Tap to check its status"
-              onPress={() => (item.kind === "card-setup" ? cardFlow : item.kind === "subscription" ? subscriptionFlow : item.kind === STORE_PURCHASE_KIND ? storeFlow : returnFlow).resume(item.operationId)} />
+              onPress={() => (item.kind === "card-setup" ? cardFlow : item.kind === "subscription" ? subscriptionFlow : item.kind === STORE_PURCHASE_KIND ? storeFlow : item.kind === "cancel-subscription" ? cancelFlow : returnFlow).resume(item.operationId)} />
           ))}
         </ListSection>
       ) : null}
@@ -245,7 +260,13 @@ export default function BillingScreen() {
           <ThemedText type="headline">{allPlans.find((plan) => plan.code === data.subscription!.planCode)?.name ?? data.subscription.planCode}</ThemedText>
           <ThemedText type="callout" tone="muted">{subscriptionSummary(data.subscription, allPlans)}</ThemedText>
           {data.subscription.channel !== channel ? (
-            <Notice message={`This plan was bought through ${CHANNEL_NAMES[data.subscription.channel] ?? "another store"}. You can buy a new year here after it ends.`} />
+            <Notice message={`This plan was bought through ${CHANNEL_NAMES[data.subscription.channel] ?? "another store"}. Manage it there; you can subscribe here after it ends.`} />
+          ) : null}
+          {data.subscription.channel !== "stripe" && (data.subscription.manageUrl || data.subscription.channel === channel) ? (
+            <PrimaryButton title="Manage subscription" variant="secondary" size="md" leftIcon="open-outline" onPress={() => void manageInStore()} />
+          ) : null}
+          {data.subscription.channel === "stripe" && data.subscription.autoRenews && canManagePayments(user) ? (
+            <PrimaryButton title="Stop renewal" variant="secondary" size="md" leftIcon="close-circle-outline" onPress={() => setStoppingRenewal(true)} disabled={busy} />
           ) : null}
         </View>
       ) : null}
@@ -257,7 +278,7 @@ export default function BillingScreen() {
         const action = planAction(plan, data, channel);
         const price = priceText(plan);
         return (
-          <View key={plan.code} style={[styles.plan, { borderColor: action === "current" || action === "renew" ? tint : muted }]}>
+          <View key={plan.code} style={[styles.plan, { borderColor: action === "current" ? tint : muted }]}>
             <View style={styles.planTop}>
               <ThemedText type="headline" style={styles.flex}>{plan.name}</ThemedText>
               {price ? <ThemedText type="headline" tone="tint">{`${price}/year`}</ThemedText> : null}
@@ -265,10 +286,10 @@ export default function BillingScreen() {
             <ThemedText type="callout" tone="muted">{plan.description}</ThemedText>
             {!plan.isEligible ? <ThemedText type="footnote" tone="muted">Not available for your member type.</ThemedText> : null}
             {canManagePayments(user) && BUYABLE.includes(action) ? (
-              <PrimaryButton title={ACTION_TITLES[action]} variant={action === "next_year" ? "secondary" : "primary"}
+              <PrimaryButton title={ACTION_TITLES[action]} variant="primary"
                 onPress={() => { setConsent(false); setChoice({ plan, action }); }} disabled={busy} />
             ) : (
-              <StatusBadge label={ACTION_TITLES[action]} tone={action === "current" || action === "prepaid" ? "success" : "neutral"} />
+              <StatusBadge label={ACTION_TITLES[action]} tone={action === "current" ? "success" : "neutral"} />
             )}
           </View>
         );
@@ -298,17 +319,26 @@ export default function BillingScreen() {
         visible={choice !== null}
         icon="card-outline"
         title={choice ? `${ACTION_TITLES[choice.action]}: ${choice.plan.name}` : ""}
-        message={choice ? ACTION_NOTES[choice.action] : undefined}
+        message={choice ? actionNote(choice.action, channel) : undefined}
         confirmLabel={inStore ? `Continue to ${storeName}` : "Continue to payment"}
         confirmDisabled={!consent}
         onConfirm={buy}
         onCancel={() => setChoice(null)}
         customContent={chosenPrice && choice ? (
           <ConsentCheck checked={consent} onChange={setConsent}
-            label={choice.action === "upgrade"
-              ? `I agree to pay the difference to upgrade to ${choice.plan.name} for the rest of my current year (shown on Stripe before I pay).`
-              : `I agree to a one-off payment of ${priceText(choice.plan)} for one year of ${choice.plan.name}${inStore ? `, charged by ${storeName}` : ""}. It won't renew automatically.`} />
+            label={`I agree to pay ${priceText(choice.plan) ?? "the price shown"} a year for ${choice.plan.name}${inStore ? `, charged by ${storeName}` : ""}, renewing every year until I cancel.${choice.action === "replace" ? " I understand the time left on my current plan is lost." : ""}`} />
         ) : null}
+      />
+
+      <ConfirmModal
+        visible={stoppingRenewal}
+        icon="close-circle-outline"
+        title="Stop renewal?"
+        message={`Your plan won't renew. You keep your benefits until ${data?.subscription?.paidUntilUtc ? new Date(data.subscription.paidUntilUtc).toLocaleDateString() : "the end of your paid year"}.`}
+        confirmLabel="Stop renewal"
+        tone="danger"
+        onConfirm={stopRenewal}
+        onCancel={() => setStoppingRenewal(false)}
       />
 
       <ConfirmModal

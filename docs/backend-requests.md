@@ -152,6 +152,11 @@ the Firebase default, so pushes without a channel use it (from the next build).
 
 ## 7. Yearly plans through Apple and Google (needed for launch)
 
+> **Done by the backend (V046), in a different shape.** The updated guide 21 makes both plans
+> auto-renewing store subscriptions, opened with `POST /api/payments/store-checkout` (context +
+> account token) and confirmed with `POST /api/payments/store-purchases`. The app follows guide 21;
+> the one-time-purchase design below is kept only for history.
+
 **Why:** Apple and Google only accept the app if digital plans bought inside it are paid through
 their own in-app purchase. Guide 21 says App Store and Google Play verification is still pending;
 this is that work. Membership cards and inspection bookings stay on Stripe (physical goods and

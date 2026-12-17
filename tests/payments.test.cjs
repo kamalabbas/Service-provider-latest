@@ -88,14 +88,16 @@ test('member routes: account, plans, cards, operations and history', async () =>
 
 test('charging needs a request ID and explicit consent; plans are exact codes', async () => {
   await service.startSubscriptionCheckout({ requestId: ID, consentAccepted: true, planCode: 'provider' });
-  await service.upgradeSubscriptionPlan({ requestId: ID, consentAccepted: true });
+  await service.startSubscriptionCheckout({ requestId: ID, consentAccepted: true, planCode: 'price_list', replacementAccepted: true });
+  await service.cancelSubscriptionRenewal({ requestId: ID, consentAccepted: true });
   await service.setupSavedCard({ requestId: ID, consentAccepted: true });
   assert.deepEqual(plain(calls).map(call => `${call.method} ${call.url}`), [
-    'post /api/payments/subscriptions/checkout', 'post /api/payments/subscriptions/change', 'post /api/payments/cards/setup',
+    'post /api/payments/subscriptions/checkout', 'post /api/payments/subscriptions/checkout', 'post /api/payments/subscriptions/cancel', 'post /api/payments/cards/setup',
   ]);
-  assert.deepEqual(plain(calls[0].body), { requestId: ID, consentAccepted: true, planCode: 'provider' });
-  assert.deepEqual(plain(calls[1].body), { requestId: ID, consentAccepted: true, planCode: 'provider' }, 'Upgrade is always to Provider');
-  assert.equal(service.cancelSubscriptionRenewal, undefined, 'Guide 23: no renewal cancellation; terms are one-off payments');
+  assert.deepEqual(plain(calls[0].body), { requestId: ID, consentAccepted: true, planCode: 'provider', replacementAccepted: false });
+  assert.deepEqual(plain(calls[1].body), { requestId: ID, consentAccepted: true, planCode: 'price_list', replacementAccepted: true });
+  assert.deepEqual(plain(calls[2].body), { requestId: ID, consentAccepted: true });
+  assert.equal(service.upgradeSubscriptionPlan, undefined, 'Guide 21: no plan-change endpoint');
   assert.throws(() => service.startSubscriptionCheckout({ requestId: ID, consentAccepted: false, planCode: 'provider' }), /Agree/);
   assert.throws(() => service.startSubscriptionCheckout({ requestId: ID, consentAccepted: true, planCode: 'gold' }), /Choose a plan/);
   assert.throws(() => service.setupSavedCard({ requestId: ID, consentAccepted: false }), /Agree/);
@@ -166,36 +168,34 @@ test('money in cents: formatted as AUD including zero', () => {
 const plan = (code, overrides = {}) => ({ code, name: code, description: '', isAvailable: true, isEligible: true,
   prices: [{ id: 1, channel: 'stripe', amountMinor: code === 'provider' ? 5000 : 100, currency: 'AUD', isPublished: true, createdAtUtc: 'x' }], ...overrides });
 const sub = overrides => ({ subscription: { termId: 601, channel: 'stripe', planCode: 'price_list', status: 'active', paidFromUtc: '2030-11-12T10:00:00Z',
-  paidUntilUtc: '2031-11-12T10:00:00Z', canRenew: false, canUpgrade: true, upcomingPlanCode: null, upcomingStartsAtUtc: null, upcomingPaidUntilUtc: null, ...overrides } });
+  paidUntilUtc: '2031-11-12T10:00:00Z', autoRenews: true, replacementRequired: false, renewalOffRequired: false, canReplace: false, manageUrl: null,
+  upcomingPlanCode: null, upcomingStartsAtUtc: null, upcomingPaidUntilUtc: null, ...overrides } });
 
-test('annual terms (guide 23): buy, renew in the last 30 days, upgrade, next year, one prepaid term', () => {
+test('yearly plans (guide 21): subscribe, current, replacement after a member-type change', () => {
   assert.equal(rules.planAction(plan('provider'), { subscription: null }), 'subscribe');
-  assert.equal(rules.planAction(plan('provider'), sub()), 'upgrade', 'canUpgrade');
-  assert.equal(rules.planAction(plan('provider'), sub({ canUpgrade: false })), 'unavailable');
-  assert.equal(rules.planAction(plan('price_list'), sub()), 'current', 'Renewal not open yet');
-  assert.equal(rules.planAction(plan('price_list'), sub({ canRenew: true })), 'renew');
-  assert.equal(rules.planAction(plan('price_list'), sub({ planCode: 'provider', canRenew: true })), 'next_year', 'A lower plan for next year');
-  assert.equal(rules.planAction(plan('price_list'), sub({ planCode: 'provider' })), 'unavailable', 'Not before renewal opens');
-  assert.equal(rules.planAction(plan('price_list'), sub({ canRenew: true, upcomingPlanCode: 'price_list' })), 'prepaid', 'One following term only');
-  assert.equal(rules.planAction(plan('provider'), sub({ canRenew: true, upcomingPlanCode: 'price_list' })), 'unavailable');
+  assert.equal(rules.planAction(plan('price_list'), sub()), 'current');
+  assert.equal(rules.planAction(plan('provider'), sub()), 'unavailable', 'No upgrades: only a replacement the backend allows');
+  assert.equal(rules.planAction(plan('provider'), sub({ replacementRequired: true, canReplace: true })), 'replace');
   assert.equal(rules.planAction(plan('provider', { isEligible: false }), { subscription: null }), 'unavailable', 'Provider is for tradespeople');
   assert.equal(rules.planAction(plan('provider', { prices: [] }), { subscription: null }), 'unavailable');
-  assert.equal(rules.planAction(plan('provider'), sub({ channel: 'app_store' })), 'unavailable', 'Another channel must end first');
-  assert.equal(rules.planAction(plan('provider'), sub({ status: 'expired' })), 'subscribe', 'An expired plan can be bought again');
-  assert.match(rules.subscriptionSummary(sub().subscription), /renew automatically/);
-  assert.match(rules.subscriptionSummary(sub({ canRenew: true }).subscription), /renew now/);
-  assert.match(rules.subscriptionSummary(sub({ upcomingPlanCode: 'price_list', upcomingStartsAtUtc: '2031-11-12T10:00:00Z', upcomingPaidUntilUtc: '2032-11-12T10:00:00Z' }).subscription,
-    [plan('price_list', { name: 'Price list' })]), /Next year is paid: Price list/);
+  assert.equal(rules.planAction(plan('price_list', { isEligible: false }), sub()), 'current', 'A held plan shows as current even when no longer sold');
+  assert.equal(rules.planAction(plan('provider'), sub({ status: 'expired' })), 'subscribe', 'An ended plan can be bought again');
+  assert.match(rules.subscriptionSummary(sub().subscription), /Renews automatically/);
+  assert.match(rules.subscriptionSummary(sub({ autoRenews: false }).subscription), /won't renew/);
+  assert.match(rules.subscriptionSummary(sub({ channel: 'google_play' }).subscription), /cancel any time in Google Play/);
   assert.match(rules.subscriptionSummary(sub({ status: 'suspended' }).subscription), /paused/);
   assert.match(rules.subscriptionSummary(sub({ status: 'expired' }).subscription), /ended/);
-  assert.match(rules.renewalReminder(sub({ canRenew: true })), /Renew now/);
-  assert.equal(rules.renewalReminder(sub()), null);
-  assert.equal(rules.renewalReminder(sub({ canRenew: true, upcomingPlanCode: 'provider' })), null, 'Already prepaid');
+  const now = Date.parse('2031-11-01T00:00:00Z');
+  assert.equal(rules.renewalReminder(sub(), now), null, 'Renews by itself');
+  assert.match(rules.renewalReminder(sub({ autoRenews: false }), now), /won't renew/);
+  assert.equal(rules.renewalReminder(sub({ autoRenews: false }), Date.parse('2031-01-01T00:00:00Z')), null, 'Only in the last 30 days');
+  assert.match(rules.renewalReminder({ eligiblePlanCode: 'provider', ...sub({ replacementRequired: true, canReplace: true }) }, now), /Provider plan.*time left/);
+  assert.match(rules.renewalReminder({ eligiblePlanCode: 'provider', ...sub({ channel: 'app_store', replacementRequired: true, renewalOffRequired: true }) }, now), /Turn off .*App Store/);
+  assert.match(rules.renewalReminder(sub({ replacementRequired: true }), now), /won't renew/);
   assert.equal(rules.renewalReminder({ subscription: null }), null);
 });
 
-test('operation outcomes for annual access: until date, free upgrade, refunded activation', () => {
-  assert.match(rules.operationView({ status: 'succeeded', refundRequired: false, amountMinor: 0, accessEndsAtUtc: '2031-11-12T10:00:00Z' }).title, /free/);
+test('operation outcomes for annual access: until date, refunded activation', () => {
   assert.match(rules.operationView({ status: 'succeeded', refundRequired: false, amountMinor: 5000, accessEndsAtUtc: '2031-11-12T10:00:00Z' }).text, /access runs until/);
   assert.match(rules.operationView({ status: 'succeeded', refundRequired: true, refundStatus: 'succeeded' }).text, /was refunded/);
   assert.match(rules.operationView({ status: 'succeeded', refundRequired: true, refundStatus: 'processing' }).text, /being refunded/);
@@ -229,9 +229,9 @@ test('provider price list: current route', async () => {
   assert.deepEqual(plain(calls[0].params), { page: 2, pageSize: 20 });
 });
 
-test('store plans (request 7): sold through the phone store once published, whole years only', () => {
+test('store plans (guide 21): sold only through the phone store', () => {
   const stored = (code, channel = 'google_play') => plan(code, { prices: [...plan(code).prices,
-    { id: 2, channel, productId: `${code}_year`, amountMinor: code === 'provider' ? 5000 : 100, currency: 'AUD', isPublished: true, createdAtUtc: 'x' }] });
+    { id: null, channel, productId: `${code}_year`, basePlanId: 'yearly', amountMinor: null, currency: 'AUD', isPublished: true, createdAtUtc: null }] });
   assert.equal(rules.planSaleChannel('android'), 'google_play', 'Phones never fall back to Stripe');
   assert.equal(rules.planSaleChannel('ios'), 'app_store');
   assert.equal(rules.planSaleChannel('web'), 'stripe');
@@ -241,26 +241,40 @@ test('store plans (request 7): sold through the phone store once published, whol
   assert.equal(rules.storePlansMissing([stored('provider')], 'google_play'), false);
   assert.equal(rules.storePlansMissing([plan('provider')], 'stripe'), false);
   assert.equal(rules.planProductId(stored('provider'), 'google_play'), 'provider_year');
+  assert.equal(rules.planPrice(stored('provider'), 'google_play').basePlanId, 'yearly');
   assert.equal(rules.planProductId(stored('provider'), 'stripe'), null);
   assert.equal(rules.planAction(stored('provider'), { subscription: null }, 'google_play'), 'subscribe');
-  assert.equal(rules.planAction(stored('provider'), sub({ channel: 'google_play', planCode: 'provider', canRenew: true }), 'google_play'), 'renew');
-  assert.equal(rules.planAction(stored('provider'), sub({ channel: 'google_play' }), 'google_play'), 'unavailable', 'No store upgrades');
-  assert.equal(rules.planAction(stored('price_list'), sub({ channel: 'google_play', planCode: 'provider', canRenew: true }), 'google_play'), 'unavailable', 'No prepaid lower plan');
-  assert.equal(rules.planAction(stored('provider'), sub({ planCode: 'provider', canRenew: true }), 'google_play'), 'unavailable', 'A Stripe term ends first');
-  assert.match(rules.renewalReminder(sub({ channel: 'google_play', canRenew: true }), 'android'), /Renew now/);
-  assert.equal(rules.renewalReminder(sub({ channel: 'google_play', canRenew: true }), 'ios'), null);
-  assert.equal(rules.renewalReminder(sub({ canRenew: true }), 'android'), null, 'A Stripe term is not renewed on a phone');
+  assert.equal(rules.planAction(stored('provider'), sub({ channel: 'google_play', planCode: 'provider' }), 'google_play'), 'current');
+  assert.equal(rules.planAction(stored('provider'), sub({ channel: 'google_play', replacementRequired: true, canReplace: true }), 'google_play'), 'replace');
   assert.match(rules.storePurchaseErrorMessage({ code: 'STORE_PURCHASE_USED' }), /another account/);
+  assert.match(rules.storePurchaseErrorMessage({ code: 'PAYMENTS_UNAVAILABLE' }), /unavailable/);
   assert.match(rules.storePurchaseErrorMessage({}), /Don't buy again/);
 });
 
-test('store purchase confirmation: route, body and checks', async () => {
-  await service.confirmStorePurchase({ requestId: ID, consentAccepted: true, platform: 'android', productId: 'provider_year', transactionId: 'GPA.1', purchaseToken: 'token' });
-  assert.deepEqual(plain(calls), [{ method: 'post', url: '/api/payments/store-purchases',
-    body: { requestId: ID, consentAccepted: true, platform: 'android', productId: 'provider_year', transactionId: 'GPA.1', purchaseToken: 'token' } }]);
-  assert.throws(() => service.confirmStorePurchase({ requestId: ID, consentAccepted: true, platform: 'android', productId: 'provider_year', transactionId: null, purchaseToken: '' }), /didn't return/);
-  assert.throws(() => service.confirmStorePurchase({ requestId: ID, consentAccepted: true, platform: 'web', productId: 'provider_year', transactionId: null, purchaseToken: 't' }), /iOS or Android/);
-  assert.throws(() => service.confirmStorePurchase({ requestId: ID, consentAccepted: false, platform: 'ios', productId: 'provider_year', transactionId: null, purchaseToken: 't' }), /Agree/);
+test('store purchases: open a context first, then confirm with it', async () => {
+  await service.startStoreCheckout({ requestId: ID, consentAccepted: true, platform: 'android', productId: 'provider_year', replacementAccepted: false });
+  await service.confirmStorePurchase({ contextId: ID, platform: 'android', productId: 'provider_year', transactionId: null, purchaseToken: 'token' });
+  assert.deepEqual(plain(calls), [
+    { method: 'post', url: '/api/payments/store-checkout', body: { requestId: ID, consentAccepted: true, platform: 'android', productId: 'provider_year', replacementAccepted: false } },
+    { method: 'post', url: '/api/payments/store-purchases', body: { contextId: ID, platform: 'android', productId: 'provider_year', transactionId: null, purchaseToken: 'token' } },
+  ]);
+  assert.throws(() => service.startStoreCheckout({ requestId: ID, consentAccepted: false, platform: 'ios', productId: 'provider_year' }), /Agree/);
+  assert.throws(() => service.startStoreCheckout({ requestId: ID, consentAccepted: true, platform: 'ios', productId: 'gold_year' }), /Unknown store product/);
+  assert.throws(() => service.confirmStorePurchase({ contextId: ID, platform: 'android', productId: 'provider_year', transactionId: null, purchaseToken: '' }), /didn't return/);
+  assert.throws(() => service.confirmStorePurchase({ contextId: ID, platform: 'web', productId: 'provider_year', transactionId: null, purchaseToken: 't' }), /iOS or Android/);
+  assert.throws(() => service.confirmStorePurchase({ contextId: 'x', platform: 'ios', productId: 'provider_year', transactionId: null, purchaseToken: 't' }), /request ID/);
+});
+
+test('store contexts are kept per account until the backend confirms', async () => {
+  await flow.rememberStoreContext({ contextId: 'c1', accountToken: 't1', productId: 'provider_year', userId: '1', createdAtUtc: 'x' });
+  await flow.rememberStoreContext({ contextId: 'c2', accountToken: 't2', productId: 'provider_year', userId: '1', createdAtUtc: 'y' });
+  await flow.rememberStoreContext({ contextId: 'c3', accountToken: 't3', productId: 'provider_year', userId: '2', createdAtUtc: 'z' });
+  assert.equal((await flow.findStoreContext('1', 'provider_year', 't1')).contextId, 'c1', 'Matched by the token the store returned');
+  assert.equal((await flow.findStoreContext('1', 'provider_year')).contextId, 'c2', 'Else the newest for the product');
+  assert.equal(await flow.findStoreContext('1', 'price_list_year'), null);
+  await flow.forgetStoreContext('c2');
+  assert.equal((await flow.findStoreContext('1', 'provider_year')).contextId, 'c1');
+  assert.equal((await flow.findStoreContext('2', 'provider_year', 't1')).contextId, 'c3', 'Never another account');
 });
 
 test('plans by member type: Price list for members, Provider for tradespeople; held plans stay visible', () => {

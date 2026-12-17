@@ -7,15 +7,18 @@ import type { ApiPage, ApiResponse } from "./serviceProviderApi.interface";
 export type PlanCode = "price_list" | "provider";
 
 export interface PaymentPlanPrice {
-  id: number;
-  /** "stripe", "app_store" or "google_play" (backend request 7). */
+  id?: number | null;
+  /** "stripe", "app_store" or "google_play". */
   channel: string;
-  /** The store's product ID for app_store / google_play prices, e.g. "provider_year". */
+  /** The store's subscription product ID for app_store / google_play prices, e.g. "provider_year". */
   productId?: string | null;
-  amountMinor: number;
+  /** Google Play only: the subscription's base plan to buy. */
+  basePlanId?: string | null;
+  /** Stripe prices only; the stores show their own localised price. */
+  amountMinor?: number | null;
   currency: string;
   isPublished: boolean;
-  createdAtUtc: string;
+  createdAtUtc?: string | null;
 }
 
 export interface PaymentPlan {
@@ -39,11 +42,19 @@ export interface PaymentSubscription {
   status: string;
   paidFromUtc?: string | null;
   paidUntilUtc?: string | null;
-  /** Manual renewal is open (the final 30 days, or after expiry). */
-  canRenew: boolean;
-  /** Price list → Provider for the rest of the term (prorated; free under AUD 0.50). */
-  canUpgrade: boolean;
-  /** One following term can be prepaid; it starts when the current one ends. */
+  /** Older one-off yearly terms: manual renewal is open. */
+  canRenew?: boolean;
+  canUpgrade?: boolean;
+  /** Guide 21 (V046): the plan renews by itself each year until cancelled. */
+  autoRenews?: boolean;
+  /** The member type changed and this plan no longer fits: the other plan is needed. */
+  replacementRequired?: boolean;
+  /** The member must turn off renewal themselves (Apple; the backend cancels Google and Stripe). */
+  renewalOffRequired?: boolean;
+  /** The other plan can be bought now; it starts a new paid year and the time left is lost. */
+  canReplace?: boolean;
+  /** The store's own subscription settings page (Apple / Google). */
+  manageUrl?: string | null;
   upcomingPlanCode?: string | null;
   upcomingStartsAtUtc?: string | null;
   upcomingPaidUntilUtc?: string | null;
@@ -61,6 +72,8 @@ export interface PaymentBalance {
 /** GET /api/payments/me: verified benefits drive paid-feature visibility. */
 export interface PaymentAccount {
   userId: number;
+  /** The plan this member type should hold now (guide 21). */
+  eligiblePlanCode?: string | null;
   hasStripeCustomer: boolean;
   hasPriceListAccess: boolean;
   hasProviderVisibility: boolean;
@@ -104,7 +117,28 @@ export interface PaymentOperationRequest {
 }
 
 /** Backend request 7: a plan bought through Apple or Google, verified by the backend with the store. */
-export interface StorePurchaseRequest extends PaymentOperationRequest {
+/** Guide 21: opens a store purchase; the context links the store purchase to this account. */
+export interface StoreCheckoutRequest extends PaymentOperationRequest {
+  platform: "ios" | "android";
+  productId: string;
+  /** The member agreed that the new plan starts a new paid year and the time left is lost. */
+  replacementAccepted: boolean;
+}
+
+export interface StoreCheckout {
+  /** Also the ID of the operation that confirms the purchase. */
+  contextId: string;
+  /** Sent to the store as Apple's appAccountToken / Google's obfuscated account ID. */
+  accountToken: string;
+  productId: string;
+  /** Google Play only. */
+  basePlanId?: string | null;
+  /** Open the store sheet before this time. */
+  expiresAtUtc: string;
+}
+
+export interface StorePurchaseRequest {
+  contextId: string;
   platform: "ios" | "android";
   productId: string;
   /** StoreKit transaction ID on iPhone; the Google order ID (GPA.…) on Android, for display only. */
@@ -115,6 +149,7 @@ export interface StorePurchaseRequest extends PaymentOperationRequest {
 
 export interface SubscriptionPaymentRequest extends PaymentOperationRequest {
   planCode: PlanCode;
+  replacementAccepted?: boolean;
 }
 
 export interface InspectionPaymentRequest extends PaymentOperationRequest {
@@ -178,6 +213,7 @@ export interface InspectionRefund {
 
 export type PaymentAccountResponse = ApiResponse<PaymentAccount>;
 export type PaymentPlanListResponse = ApiResponse<PaymentPlan[]>;
+export type StoreCheckoutResponse = ApiResponse<StoreCheckout>;
 export type PaymentOperationResponse = ApiResponse<PaymentOperation>;
 export type SavedCardListResponse = ApiResponse<SavedCard[]>;
 export type PaymentTransactionPageResponse = ApiResponse<ApiPage<PaymentTransaction>>;

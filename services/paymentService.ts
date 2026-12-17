@@ -9,6 +9,8 @@ import {
   PaymentPlanListResponse,
   PaymentTransactionPageResponse,
   SavedCardListResponse,
+  StoreCheckoutRequest,
+  StoreCheckoutResponse,
   StorePurchaseRequest,
   SubscriptionPaymentRequest,
 } from "@/interfaces/payment.interface";
@@ -58,38 +60,48 @@ export const setupSavedCard = (body: PaymentOperationRequest) => {
 
 export const setDefaultSavedCard = (cardId: string) => putData<undefined, ApiResponse<boolean>>(cardPath(cardId, "/default"), undefined);
 
-/** Removing the renewal card can be refused until another default is chosen or renewal stops. */
+/** Removing the card an active Stripe subscription renews with is refused until another is the default. */
 export const removeSavedCard = (cardId: string) => deleteData<ApiResponse<boolean>>(cardPath(cardId));
 
 const subscription = (body: SubscriptionPaymentRequest): SubscriptionPaymentRequest => {
   if (body.planCode !== "price_list" && body.planCode !== "provider") throw new Error("Choose a plan.");
   if (body.consentAccepted !== true) throw new Error("Agree to the payment before continuing.");
-  return { ...base(body), planCode: body.planCode };
+  return { ...base(body), planCode: body.planCode, replacementAccepted: body.replacementAccepted === true };
 };
 
-/**
- * Guide 23: one payment for one year of access. The same endpoint buys a first year, renews in
- * the final 30 days (extending from the current expiry), buys again after expiry, or prepays
- * a lower plan for next year. There is no automatic renewal.
- */
+/** Guide 21: a yearly plan through Stripe Checkout (off the phones only; phones use their store). */
 export const startSubscriptionCheckout = (body: SubscriptionPaymentRequest) =>
   postData<SubscriptionPaymentRequest, PaymentOperationResponse>("/api/payments/subscriptions/checkout", subscription(body));
 
-/** Guide 23: upgrades Price list to Provider for the rest of the term (prorated; may succeed at once for free). */
-export const upgradeSubscriptionPlan = (body: Omit<SubscriptionPaymentRequest, "planCode">) =>
-  postData<SubscriptionPaymentRequest, PaymentOperationResponse>("/api/payments/subscriptions/change", subscription({ ...body, planCode: "provider" }));
+/** Stops a Stripe plan's next renewal; paid benefits last to the end of the term. Apple/Google use manageUrl. */
+export const cancelSubscriptionRenewal = (body: PaymentOperationRequest) =>
+  postData<PaymentOperationRequest, PaymentOperationResponse>("/api/payments/subscriptions/cancel", base(body));
+
+const STORE_PRODUCT = /^(price_list_year|provider_year)$/;
+
+/** Guide 21 step 1: opens a store purchase. Buy within 30 minutes, passing the account token to the store. */
+export const startStoreCheckout = (body: StoreCheckoutRequest) => {
+  if (body.platform !== "ios" && body.platform !== "android") throw new Error("Store purchases need iOS or Android.");
+  if (!STORE_PRODUCT.test(body.productId)) throw new Error("Unknown store product.");
+  if (body.consentAccepted !== true) throw new Error("Agree to the payment before continuing.");
+  return postData<StoreCheckoutRequest, StoreCheckoutResponse>("/api/payments/store-checkout", {
+    ...base(body),
+    platform: body.platform,
+    productId: body.productId,
+    replacementAccepted: body.replacementAccepted === true,
+  });
+};
 
 /**
- * Backend request 7: sends a plan bought through Apple or Google for the backend to verify with
- * the store. The backend is idempotent per purchase, so a retry never adds a second year.
+ * Guide 21 step 3: sends the store's proof for the backend to verify. The returned operation's
+ * ID is the context ID; re-sending the same context and proof is safe and never charges again.
  */
 export const confirmStorePurchase = (body: StorePurchaseRequest) => {
   if (body.platform !== "ios" && body.platform !== "android") throw new Error("Store purchases need iOS or Android.");
-  if (!/^[A-Za-z0-9._]{1,100}$/.test(body.productId)) throw new Error("Unknown store product.");
+  if (!STORE_PRODUCT.test(body.productId)) throw new Error("Unknown store product.");
   if (!body.purchaseToken) throw new Error("The store didn't return the purchase.");
-  if (body.consentAccepted !== true) throw new Error("Agree to the payment before continuing.");
   return postData<StorePurchaseRequest, PaymentOperationResponse>("/api/payments/store-purchases", {
-    ...base(body),
+    contextId: requireRequestId(body.contextId),
     platform: body.platform,
     productId: body.productId,
     transactionId: body.transactionId || null,

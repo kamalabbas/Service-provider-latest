@@ -23,6 +23,7 @@ export async function openPaymentPage(url: string | null | undefined): Promise<P
 
 const PENDING_KEY = 'payment_pending_operations';
 const SUBMIT_KEY = 'payment_pending_submit';
+const STORE_CONTEXT_KEY = 'payment_store_contexts';
 const MAX_PENDING = 10;
 
 /** An operation still being processed, kept across restarts so it can be resumed. */
@@ -75,6 +76,37 @@ export async function requestIdFor(kind: string, inputKey: string, userId: strin
   const requestId = create();
   await write(SUBMIT_KEY, [...(await read<PendingSubmit>(SUBMIT_KEY)).filter((item) => !(item.kind === kind && item.userId === userId)), { requestId, kind, inputKey, userId }]);
   return requestId;
+}
+
+/** Guide 21: a store purchase opened with the backend, kept until the backend confirms it. */
+export interface StoreContext {
+  contextId: string;
+  accountToken: string;
+  productId: string;
+  userId: string;
+  createdAtUtc: string;
+}
+
+export async function rememberStoreContext(item: StoreContext) {
+  const items = (await read<StoreContext>(STORE_CONTEXT_KEY)).filter((existing) => existing.contextId !== item.contextId);
+  await write(STORE_CONTEXT_KEY, [...items, item]);
+}
+
+/**
+ * The context a store purchase belongs to: the one whose account token the store returned, else
+ * the newest for the same product and account (the store doesn't always return the token).
+ */
+export async function findStoreContext(userId: string, productId: string, accountToken?: string | null): Promise<StoreContext | null> {
+  const mine = (await read<StoreContext>(STORE_CONTEXT_KEY)).filter((item) => item.userId === userId);
+  if (accountToken) {
+    const exact = mine.filter((item) => item.accountToken === accountToken && item.productId === productId).pop();
+    if (exact) return exact;
+  }
+  return mine.filter((item) => item.productId === productId).pop() ?? null;
+}
+
+export async function forgetStoreContext(contextId: string) {
+  await write(STORE_CONTEXT_KEY, (await read<StoreContext>(STORE_CONTEXT_KEY)).filter((item) => item.contextId !== contextId));
 }
 
 /** Once the server has answered (operation or a definite rejection), the request ID is spent. */

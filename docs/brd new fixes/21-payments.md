@@ -1,13 +1,6 @@
 # 21 — Frontend integration for payments and subscriptions
 
-Verified against the current compiled API on **7 November 2026**, including
-V037 automatic inspection refunds. Implement this guide together with the
-companion [BRD 19 integration guide](22-marketplace-updates.md), which supplies
-the final discovery, physical-card and price-list rules.
-
-The shared payment backend and Stripe web purchases are implemented. Apple App
-Store and Google Play purchase verification, restoration and store notifications
-remain pending. Web and mobile can read the same account's verified benefits.
+Apply V046 before using recurring billing. Use Stripe sandbox for Local/DEV subscription testing and native billing in public iOS and Android builds. Stripe handles paid inspections and physical cards. [Store configuration](../recurring-subscriptions-setup.md) · [Discovery, cards and pricing](22-marketplace-updates.md)
 
 ## Connection, amounts and access
 
@@ -25,8 +18,8 @@ error, paging and refresh contracts are in the [integration rules](00-integratio
 | Screen/action | Member permissions | Additional rules |
 |---|---|---|
 | Plans, own account, operations, confirmations, transactions and refunds | `payments.view` | Own records. Reads support profile-setup access. |
-| Add a saved card, set default, subscribe or change plan | `payments.manage` | Full access. Purchases/setup require a completed member profile. |
-| Remove a card or stop subscription renewal | `payments.delete` | Profile-setup access supported, with ownership/renewal-card checks. |
+| Add a saved card, set default or subscribe | `payments.manage` | Full access. Purchases/setup require a completed member profile. |
+| Remove a saved payment card | `payments.delete` | Profile-setup access supported, with ownership checks. |
 | Cancel an unpaid Checkout | `payments.delete` | Profile-setup access supported. Completed purchases follow their resource's cancellation flow. |
 | Request a funded inspection | `payments.manage` and `inspections.manage` | Full access, completed profile and eligible discoverable service. |
 | Cancel an inspection | `inspections.delete` | Participant ownership, valid state and scheduled-time cutoff. |
@@ -37,39 +30,37 @@ from `hasPriceListAccess` and `hasProviderVisibility` returned by the server.
 Tradeperson is the only ordinary provider type. Keep business types separate
 from roles and apply BRD 19's target-owner rules to administrative operations.
 
-## Subscription screens and billing rules
+## Annual-plan screens and billing rules
 
-Load `GET /api/payments/plans` and `GET /api/payments/me` together.
+Load GET `/api/payments/plans` and GET `/api/payments/me`. Show the plan with `isEligible: true`. Tradepeople buy `provider` for Price Guide access, service visibility and eligibility to contribute prices. Other member types buy `price_list` for Price Guide access. Check that the profile is complete and the plan and corresponding price are available.
 
-| Stable plan code | Eligible buyer | Benefits |
-|---|---|---|
-| `price_list` | Eligible members of any type | Shared Global price-list access. |
-| `provider` | Tradeperson | Price-list access and visibility of the account's eligible service listings. |
-
-Use returned plan names, descriptions and Stripe prices. Initial AUD 1/year and
-AUD 50/year values are configurable. Respect `isAvailable`, `isEligible` and the
-selected price's `isPublished`. One user has one active plan.
-
-The account's nullable `subscription` contains `channel`, `planCode`, `status`,
-`paidUntilUtc`, `cancelAtPeriodEnd`, `pendingPlanCode` and `renewalOffRequired`.
-Display pending work separately from verified subscription state.
-
-| Action/event | Frontend behavior |
+| Channel | Purchase |
 |---|---|
-| First successful purchase | Refresh account and gated queries. Annual term begins at purchase. |
-| Upgrade `price_list` to `provider` | Explain Stripe's prorated difference and retained renewal date. Follow any returned hosted invoice URL. |
-| Downgrade `provider` to `price_list` | Show the pending change for renewal. Use current verified benefits until then. |
-| Cancel renewal | Show cancellation of renewal and retained paid access through term end. |
-| Renewal failure | Show suspended benefits and recovery state. Stripe recovery runs for up to seven days. |
-| Recovery payment succeeds | Refresh benefits to restore access. |
-| Price increase | Display actual server/provider prices. Existing Stripe renewals follow the 30-day notice rule. |
-| Change billing channel | Current renewal is cancelled and the paid term must end before purchasing through another channel. |
-| Tradeperson changes type | Provider visibility ends, renewal stops and verified price-list access can continue through the paid term. |
+| `stripe` | Local/DEV. POST `/api/payments/subscriptions/checkout` with `requestId`, `planCode`, `consentAccepted` and `replacementAccepted` if replacing a plan. Poll and open the returned Checkout URL. |
+| `app_store` | Buy the returned `productId` as a StoreKit auto-renewable subscription. |
+| `google_play` | Buy the returned `productId` and `basePlanId` with Play Billing. |
 
-Tradepeople can maintain eligible listings and annual provider prices without
-a subscription. Discoverability requires the provider benefit. Requesting a
-service requires no subscription. The backend/provider sends receipts and
-queues the reminder during the three days before renewal.
+Show the native store's localized price and renewal terms before consent. Use API cents for Stripe. The two product IDs are `price_list_year` and `provider_year`.
+
+### Native purchases
+
+1. POST `/api/payments/store-checkout` with `payments.manage`, a fresh `requestId`, `platform` (`ios` or `android`), `productId`, `consentAccepted: true` and `replacementAccepted: true` when needed. Persist the returned `contextId`. Launch the store sheet within 30 minutes.
+2. Pass `accountToken` as StoreKit's `appAccountToken` or Play Billing's obfuscated account ID. Use the returned product and, on Android, base plan.
+3. POST `/api/payments/store-purchases` with `contextId`, `platform`, `productId` and `purchaseToken`. On iOS include the StoreKit transaction ID as `transactionId` and its signed JWS as `purchaseToken`. On Android use the Play purchase token and omit `transactionId` or include the order ID for display.
+4. Poll GET `/api/payments/operations/{id}`. The operation ID matches the context ID. Retry with the same context and proof after a network error or app restart. The backend verifies the store, ownership and subscription before granting access.
+5. After `succeeded`, refresh `/api/payments/me` and finish the iOS transaction. The backend acknowledges Google subscriptions. Never consume a Google subscription. To recover after reinstall, replay unfinished purchases with the original context and proof. An already-verified subscription is visible on any device signed into the same member account.
+
+A mismatched context returns HTTP 400. An unconfigured store returns HTTP 503. A polled `failed` operation with `STORE_PURCHASE_INVALID` means the proof failed verification. `review_required` with `PLAN_NOT_ELIGIBLE` or `STORE_PURCHASE_USED` needs review. Keep the operation ID for support.
+
+### Renewal and changes of member type
+
+Display `subscription.channel`, `planCode`, `paidUntilUtc`, `status`, `autoRenews`, `replacementRequired`, `renewalOffRequired`, `canReplace` and `manageUrl`. Use `eligiblePlanCode` and the verified account benefits. Refresh after expiry, refund or suspension. Historical paid terms can still carry their original dates.
+
+For Apple and Google open the store's subscription settings from `manageUrl`. For Stripe sandbox, POST `/api/payments/subscriptions/cancel` with a fresh `requestId` and poll. Cancellation stops the next renewal while preserving eligible paid benefits.
+
+When a member-type change requires a different plan, the backend sends an email and an action-needed push. On Apple, prompt the member to turn off renewal in the App Store. The backend requests cancellation for Google and Stripe. Refresh the account after the member returns. When `canReplace` is true, explain that the new purchase starts a new paid period and forfeits the remaining old time. Capture consent as `replacementAccepted`. The provider can change after the old term ends.
+
+Send `X-Client-App: mobile` for Stripe card setup, physical card, inspection and eligible sandbox subscription Checkout. Use native store purchase sheets for public store subscriptions.
 
 ## Shared Checkout and operation lifecycle
 
@@ -79,7 +70,7 @@ flowchart TD
     B --> C{Server outcome}
     C -->|queued or processing| B
     C -->|requires_action and checkoutUrl| D[Open hosted Stripe page]
-    D --> E[Return to frontend /billing]
+    D --> E[Resume in the mobile app or local demo]
     E --> B
     C -->|succeeded| F[Refresh account and created resource]
     C -->|failed or review_required| G[Show failure or financial review]
@@ -95,9 +86,9 @@ flowchart TD
    2–3 seconds, with backoff for 429 and pause/resume on visibility changes.
    This interval is a client design choice.
 5. Navigate to the returned HTTPS `checkoutUrl` when available. Stripe collects
-   card details directly. Upgrade authentication can use a hosted invoice URL.
-6. Implement frontend `/billing`. Stripe returns `operationId` and a `checkout`
-   query value. Resume polling there, including after cancel/back navigation.
+   card details directly.
+6. Resume polling the saved operation after Stripe returns, after the app comes
+   back to the foreground and after cancellation or back navigation.
 7. On success, inspect the expected resource ID and `refundRequired`, then
    refresh account/resource data. A redirect can arrive before webhook processing.
 8. Reuse the same UUID and identical input after an uncertain network outcome.
@@ -116,6 +107,24 @@ Cancel an unpaid Checkout through
 Poll that returned cancellation operation and refresh the original purchase.
 If the purchase already succeeded, use the created resource's cancellation flow.
 
+### Return to the mobile app
+
+1. Persist the operation ID before opening the returned Stripe URL. Configure
+   the native browser session to close on `service-provider://payment-return`.
+2. Stripe returns to the API's public `GET /app-return` page. On DEV the URL is
+   `https://dev-api-sp.auete.store/app-return?operationId=<uuid>&checkout=success`
+   or uses `checkout=cancel`. The API validates both query values and responds
+   with `302` to `service-provider://payment-return?operationId=<uuid>&checkout=success`
+   or `checkout=cancel`. Invalid parameters return `400`. If the browser blocks
+   the app handoff, open the return URL with `&fallback=1` for a **Back to the app** link.
+3. Restore the authenticated session as needed and query
+   `GET /api/payments/operations/{id}` as the original owner. Treat `checkout`
+   as navigation only, including when it says `success`. If no link is received,
+   recover the pending operation on app resume.
+
+The local demo uses its `/billing` page and omits `X-Client-App`. DEV's web
+deployment is the admin dashboard. Its domain is independent of mobile Checkout returns.
+
 ## Saved cards and purchase requests
 
 `GET /api/payments/cards` returns brand, `last4`, expiry and `isDefault`.
@@ -124,6 +133,7 @@ Adding a card uses this setup request and the shared Checkout lifecycle.
 ```http
 POST /api/payments/cards/setup
 Content-Type: application/json
+X-Client-App: mobile
 ```
 
 ```json
@@ -133,16 +143,12 @@ Content-Type: application/json
 }
 ```
 
-Setup saves a card without collecting an inspection fee. The added card becomes
-default. Change it with `PUT /api/payments/cards/{id}/default`, without a body.
-Remove it with `DELETE /api/payments/cards/{id}`. Removing the renewal card can
-be refused until another default is selected or renewal is stopped.
-
-| Action | Endpoint | Body fields |
-|---|---|---|
-| Purchase subscription | POST `/api/payments/subscriptions/checkout` | `requestId`, `consentAccepted`, `planCode`. |
-| Change plan | POST `/api/payments/subscriptions/change` | Same fields. |
-| Stop renewal | POST `/api/payments/subscriptions/cancel` | `requestId`, `consentAccepted` from `PaymentOperationRequest`. |
+Setup saves a card without collecting an inspection fee. A newly saved card becomes
+default. If the same card was already saved, the original remains and the setup
+operation returns `status: "succeeded"` with `resultCode: "CARD_ALREADY_SAVED"`.
+Show **This card is already saved** and reload `GET /api/payments/cards` in either case.
+Change the default with `PUT /api/payments/cards/{id}/default` without a body.
+Remove it with `DELETE /api/payments/cards/{id}`. Select a different default card before removing the payment method used by an active Stripe subscription.
 
 Complete examples and field validation appear in the generated reference below.
 
@@ -278,8 +284,8 @@ the current hub URL when following the [notification lifecycle guide](18-realtim
 | 503 `PAYMENTS_UNAVAILABLE` | Show temporary payment unavailability and preserve context. |
 | Network timeout | Resolve the original operation before another purchase. |
 
-Frontend acceptance should cover purchase, upgrade/downgrade, renewal
-cancellation, redirect before webhook, reload during Checkout, duplicate submit,
+Frontend acceptance should cover purchase, annual renewal, cancellation and
+member-type replacement, redirect before webhook, reload during Checkout, duplicate submit,
 paid/free inspections, cancellations by every actor, provider rejection,
 scheduled-time cutoff, late admin cancellation, automatic refund failure/recovery
 and successful payment followed by failed booking. Test missing permissions
@@ -293,7 +299,7 @@ Generated from the current compiled API. Read the workflow above and [shared con
 
 All success examples below are illustrative shapes, not captured production data. Replace example IDs, dates, credentials and catalogue codes with values returned by your environment.
 
-All normal controller successes use HTTP 200. Errors can also be 400/401/403/404/429/500/503; see the shared error contract. A binary PDF download is documented separately from JSON.
+All normal JSON controller successes use HTTP 200. Errors can also be 400/401/403/404/429/500/503; see the shared error contract. Binary PDF and APK downloads are documented separately.
 
 ### Endpoint summary
 
@@ -325,9 +331,12 @@ All normal controller successes use HTTP 200. Errors can also be 400/401/403/404
 | [POST /api/payments/operations/{id}/cancel](#post-api-payments-operations-id-cancel) | Bearer JWT; `payments.delete`; profile-setup access supported |
 | [GET /api/payments/plans](#get-api-payments-plans) | Bearer JWT; `payments.view`; profile-setup access supported |
 | [GET /api/payments/refunds](#get-api-payments-refunds) | Bearer JWT; `payments.view`; profile-setup access supported |
+| [POST /api/payments/store-checkout](#post-api-payments-store-checkout) | Bearer JWT; `payments.manage`; full access required |
+| [POST /api/payments/store-notifications/apple](#post-api-payments-store-notifications-apple) | Anonymous allowed |
+| [POST /api/payments/store-notifications/google](#post-api-payments-store-notifications-google) | Anonymous allowed |
+| [POST /api/payments/store-purchases](#post-api-payments-store-purchases) | Bearer JWT; `payments.manage`; full access required |
 | [POST /api/payments/stripe/webhook](#post-api-payments-stripe-webhook) | Anonymous allowed |
-| [POST /api/payments/subscriptions/cancel](#post-api-payments-subscriptions-cancel) | Bearer JWT; `payments.delete`; profile-setup access supported |
-| [POST /api/payments/subscriptions/change](#post-api-payments-subscriptions-change) | Bearer JWT; `payments.manage`; full access required |
+| [POST /api/payments/subscriptions/cancel](#post-api-payments-subscriptions-cancel) | Bearer JWT; `payments.manage`; full access required |
 | [POST /api/payments/subscriptions/checkout](#post-api-payments-subscriptions-checkout) | Bearer JWT; `payments.manage`; full access required |
 | [GET /api/payments/transactions](#get-api-payments-transactions) | Bearer JWT; `payments.view`; profile-setup access supported |
 
@@ -587,6 +596,7 @@ Authorization requirements are cumulative. Role/permission checks also have the 
   "code": "Success",
   "data": {
     "userId": 101,
+    "eligiblePlanCode": null,
     "hasStripeCustomer": false,
     "hasPriceListAccess": false,
     "hasProviderVisibility": false,
@@ -630,6 +640,8 @@ Authorization requirements are cumulative. Role/permission checks also have the 
   "data": {
     "items": [
       {
+        "fundingBlocked": false,
+        "refundAlreadySucceeded": false,
         "id": "11111111-1111-4111-8111-111111111111",
         "kind": "inspection_checkout",
         "status": "queued",
@@ -637,7 +649,13 @@ Authorization requirements are cumulative. Role/permission checks also have the 
         "inspectionId": null,
         "cardRequestId": null,
         "refundRequired": false,
+        "amountMinor": null,
+        "planCode": null,
+        "accessStartsAtUtc": null,
+        "accessEndsAtUtc": null,
+        "refundStatus": null,
         "errorCode": null,
+        "resultCode": null,
         "createdAtUtc": "2026-10-18T12:00:00Z",
         "updatedAtUtc": "2026-10-18T12:00:00Z"
       }
@@ -678,6 +696,8 @@ Authorization requirements are cumulative. Role/permission checks also have the 
   "traceId": "example-trace-id",
   "code": "Success",
   "data": {
+    "fundingBlocked": false,
+    "refundAlreadySucceeded": false,
     "id": "11111111-1111-4111-8111-111111111111",
     "kind": "inspection_checkout",
     "status": "queued",
@@ -685,7 +705,13 @@ Authorization requirements are cumulative. Role/permission checks also have the 
     "inspectionId": null,
     "cardRequestId": null,
     "refundRequired": false,
+    "amountMinor": null,
+    "planCode": null,
+    "accessStartsAtUtc": null,
+    "accessEndsAtUtc": null,
+    "refundStatus": null,
     "errorCode": null,
+    "resultCode": null,
     "createdAtUtc": "2026-10-18T12:00:00Z",
     "updatedAtUtc": "2026-10-18T12:00:00Z"
   }
@@ -733,12 +759,14 @@ Authorization requirements are cumulative. Role/permission checks also have the 
       "isEligible": true,
       "prices": [
         {
-          "id": 101,
+          "id": null,
           "channel": "stripe",
           "amountMinor": 100,
           "currency": "aud",
           "isPublished": true,
-          "createdAtUtc": "2026-10-18T12:00:00Z"
+          "productId": null,
+          "basePlanId": null,
+          "createdAtUtc": null
         }
       ]
     }
@@ -930,6 +958,7 @@ Authorization requirements are cumulative. Role/permission checks also have the 
   "code": "Success",
   "data": {
     "userId": 101,
+    "eligiblePlanCode": null,
     "hasStripeCustomer": false,
     "hasPriceListAccess": false,
     "hasProviderVisibility": false,
@@ -1241,6 +1270,8 @@ Authorization requirements are cumulative. Role/permission checks also have the 
   "traceId": "example-trace-id",
   "code": "Success",
   "data": {
+    "fundingBlocked": false,
+    "refundAlreadySucceeded": false,
     "id": "11111111-1111-4111-8111-111111111111",
     "kind": "setup_checkout",
     "status": "queued",
@@ -1248,7 +1279,13 @@ Authorization requirements are cumulative. Role/permission checks also have the 
     "inspectionId": null,
     "cardRequestId": null,
     "refundRequired": false,
+    "amountMinor": null,
+    "planCode": null,
+    "accessStartsAtUtc": null,
+    "accessEndsAtUtc": null,
+    "refundStatus": null,
     "errorCode": null,
+    "resultCode": null,
     "createdAtUtc": "2026-10-18T12:00:00Z",
     "updatedAtUtc": "2026-10-18T12:00:00Z"
   }
@@ -1330,6 +1367,8 @@ Authorization requirements are cumulative. Role/permission checks also have the 
   "traceId": "example-trace-id",
   "code": "Success",
   "data": {
+    "fundingBlocked": false,
+    "refundAlreadySucceeded": false,
     "id": "11111111-1111-4111-8111-111111111111",
     "kind": "inspection_checkout",
     "status": "queued",
@@ -1337,7 +1376,13 @@ Authorization requirements are cumulative. Role/permission checks also have the 
     "inspectionId": null,
     "cardRequestId": null,
     "refundRequired": false,
+    "amountMinor": null,
+    "planCode": null,
+    "accessStartsAtUtc": null,
+    "accessEndsAtUtc": null,
+    "refundStatus": null,
     "errorCode": null,
+    "resultCode": null,
     "createdAtUtc": "2026-10-18T12:00:00Z",
     "updatedAtUtc": "2026-10-18T12:00:00Z"
   }
@@ -1364,6 +1409,7 @@ Authorization requirements are cumulative. Role/permission checks also have the 
   "code": "Success",
   "data": {
     "userId": 101,
+    "eligiblePlanCode": null,
     "hasStripeCustomer": false,
     "hasPriceListAccess": false,
     "hasProviderVisibility": false,
@@ -1403,6 +1449,8 @@ Authorization requirements are cumulative. Role/permission checks also have the 
   "traceId": "example-trace-id",
   "code": "Success",
   "data": {
+    "fundingBlocked": false,
+    "refundAlreadySucceeded": false,
     "id": "11111111-1111-4111-8111-111111111111",
     "kind": "inspection_checkout",
     "status": "queued",
@@ -1410,7 +1458,13 @@ Authorization requirements are cumulative. Role/permission checks also have the 
     "inspectionId": null,
     "cardRequestId": null,
     "refundRequired": false,
+    "amountMinor": null,
+    "planCode": null,
+    "accessStartsAtUtc": null,
+    "accessEndsAtUtc": null,
+    "refundStatus": null,
     "errorCode": null,
+    "resultCode": null,
     "createdAtUtc": "2026-10-18T12:00:00Z",
     "updatedAtUtc": "2026-10-18T12:00:00Z"
   }
@@ -1447,6 +1501,8 @@ Authorization requirements are cumulative. Role/permission checks also have the 
   "traceId": "example-trace-id",
   "code": "Success",
   "data": {
+    "fundingBlocked": false,
+    "refundAlreadySucceeded": false,
     "id": "11111111-1111-4111-8111-111111111111",
     "kind": "cancel_checkout",
     "status": "queued",
@@ -1454,7 +1510,13 @@ Authorization requirements are cumulative. Role/permission checks also have the 
     "inspectionId": null,
     "cardRequestId": null,
     "refundRequired": false,
+    "amountMinor": null,
+    "planCode": null,
+    "accessStartsAtUtc": null,
+    "accessEndsAtUtc": null,
+    "refundStatus": null,
     "errorCode": null,
+    "resultCode": null,
     "createdAtUtc": "2026-10-18T12:00:00Z",
     "updatedAtUtc": "2026-10-18T12:00:00Z"
   }
@@ -1488,12 +1550,14 @@ Authorization requirements are cumulative. Role/permission checks also have the 
       "isEligible": true,
       "prices": [
         {
-          "id": 101,
+          "id": null,
           "channel": "stripe",
           "amountMinor": 100,
           "currency": "aud",
           "isPublished": true,
-          "createdAtUtc": "2026-10-18T12:00:00Z"
+          "productId": null,
+          "basePlanId": null,
+          "createdAtUtc": null
         }
       ]
     }
@@ -1552,6 +1616,153 @@ Authorization requirements are cumulative. Role/permission checks also have the 
 
 </details>
 
+<a id="post-api-payments-store-checkout"></a>
+### `POST /api/payments/store-checkout`
+
+**Access:** Bearer JWT; `payments.manage`; full access required.
+
+**Request:** `application/json`; [StoreCheckoutRequest](#model-storecheckoutrequest).
+
+```json
+{
+  "platform": "ios",
+  "productId": "price_list_year"
+}
+```
+
+**Success:** HTTP 200; [StoreCheckoutResponseApiResponse](#model-storecheckoutresponseapiresponse).
+
+<details>
+<summary>Illustrative success response</summary>
+
+```json
+{
+  "traceId": "example-trace-id",
+  "code": "Success",
+  "data": {
+    "contextId": "11111111-1111-4111-8111-111111111111",
+    "accountToken": "11111111-1111-4111-8111-111111111111",
+    "productId": "example",
+    "basePlanId": null,
+    "expiresAtUtc": "2026-10-18T12:00:00Z"
+  }
+}
+```
+
+</details>
+
+<a id="post-api-payments-store-notifications-apple"></a>
+### `POST /api/payments/store-notifications/apple`
+
+**Access:** Anonymous allowed.
+
+**Request:** `application/json`; [AppleStoreNotificationRequest](#model-applestorenotificationrequest).
+
+```json
+{
+  "signedPayload": "example"
+}
+```
+
+**Success:** HTTP 200; [StripeWebhookResponseApiResponse](#model-stripewebhookresponseapiresponse).
+
+<details>
+<summary>Illustrative success response</summary>
+
+```json
+{
+  "traceId": "example-trace-id",
+  "code": "Success",
+  "data": {
+    "accepted": false
+  }
+}
+```
+
+</details>
+
+<a id="post-api-payments-store-notifications-google"></a>
+### `POST /api/payments/store-notifications/google`
+
+**Access:** Anonymous allowed.
+
+**Request:** `application/json`; [GoogleStoreNotificationRequest](#model-googlestorenotificationrequest).
+
+```json
+{
+  "message": {
+    "messageId": "example",
+    "data": "example"
+  }
+}
+```
+
+**Success:** HTTP 200; [StripeWebhookResponseApiResponse](#model-stripewebhookresponseapiresponse).
+
+<details>
+<summary>Illustrative success response</summary>
+
+```json
+{
+  "traceId": "example-trace-id",
+  "code": "Success",
+  "data": {
+    "accepted": false
+  }
+}
+```
+
+</details>
+
+<a id="post-api-payments-store-purchases"></a>
+### `POST /api/payments/store-purchases`
+
+**Access:** Bearer JWT; `payments.manage`; full access required.
+
+**Request:** `application/json`; [StorePurchaseRequest](#model-storepurchaserequest).
+
+```json
+{
+  "platform": "ios",
+  "productId": "price_list_year",
+  "purchaseToken": "example"
+}
+```
+
+**Success:** HTTP 200; [PaymentOperationResponseApiResponse](#model-paymentoperationresponseapiresponse).
+
+<details>
+<summary>Illustrative success response</summary>
+
+```json
+{
+  "traceId": "example-trace-id",
+  "code": "Success",
+  "data": {
+    "fundingBlocked": false,
+    "refundAlreadySucceeded": false,
+    "id": "11111111-1111-4111-8111-111111111111",
+    "kind": "inspection_checkout",
+    "status": "queued",
+    "checkoutUrl": null,
+    "inspectionId": null,
+    "cardRequestId": null,
+    "refundRequired": false,
+    "amountMinor": null,
+    "planCode": null,
+    "accessStartsAtUtc": null,
+    "accessEndsAtUtc": null,
+    "refundStatus": null,
+    "errorCode": null,
+    "resultCode": null,
+    "createdAtUtc": "2026-10-18T12:00:00Z",
+    "updatedAtUtc": "2026-10-18T12:00:00Z"
+  }
+}
+```
+
+</details>
+
 <a id="post-api-payments-stripe-webhook"></a>
 ### `POST /api/payments/stripe/webhook`
 
@@ -1579,7 +1790,7 @@ Authorization requirements are cumulative. Role/permission checks also have the 
 <a id="post-api-payments-subscriptions-cancel"></a>
 ### `POST /api/payments/subscriptions/cancel`
 
-**Access:** Bearer JWT; `payments.delete`; profile-setup access supported.
+**Access:** Bearer JWT; `payments.manage`; full access required.
 
 **Request:** `application/json`; [PaymentOperationRequest](#model-paymentoperationrequest).
 
@@ -1600,6 +1811,8 @@ Authorization requirements are cumulative. Role/permission checks also have the 
   "traceId": "example-trace-id",
   "code": "Success",
   "data": {
+    "fundingBlocked": false,
+    "refundAlreadySucceeded": false,
     "id": "11111111-1111-4111-8111-111111111111",
     "kind": "cancel_subscription",
     "status": "queued",
@@ -1607,48 +1820,13 @@ Authorization requirements are cumulative. Role/permission checks also have the 
     "inspectionId": null,
     "cardRequestId": null,
     "refundRequired": false,
+    "amountMinor": null,
+    "planCode": null,
+    "accessStartsAtUtc": null,
+    "accessEndsAtUtc": null,
+    "refundStatus": null,
     "errorCode": null,
-    "createdAtUtc": "2026-10-18T12:00:00Z",
-    "updatedAtUtc": "2026-10-18T12:00:00Z"
-  }
-}
-```
-
-</details>
-
-<a id="post-api-payments-subscriptions-change"></a>
-### `POST /api/payments/subscriptions/change`
-
-**Access:** Bearer JWT; `payments.manage`; full access required.
-
-**Request:** `application/json`; [SubscriptionPaymentRequest](#model-subscriptionpaymentrequest).
-
-```json
-{
-  "requestId": "11111111-1111-4111-8111-111111111111",
-  "consentAccepted": true,
-  "planCode": "price_list"
-}
-```
-
-**Success:** HTTP 200; [PaymentOperationResponseApiResponse](#model-paymentoperationresponseapiresponse).
-
-<details>
-<summary>Illustrative success response</summary>
-
-```json
-{
-  "traceId": "example-trace-id",
-  "code": "Success",
-  "data": {
-    "id": "11111111-1111-4111-8111-111111111111",
-    "kind": "change_subscription",
-    "status": "queued",
-    "checkoutUrl": null,
-    "inspectionId": null,
-    "cardRequestId": null,
-    "refundRequired": false,
-    "errorCode": null,
+    "resultCode": null,
     "createdAtUtc": "2026-10-18T12:00:00Z",
     "updatedAtUtc": "2026-10-18T12:00:00Z"
   }
@@ -1682,6 +1860,8 @@ Authorization requirements are cumulative. Role/permission checks also have the 
   "traceId": "example-trace-id",
   "code": "Success",
   "data": {
+    "fundingBlocked": false,
+    "refundAlreadySucceeded": false,
     "id": "11111111-1111-4111-8111-111111111111",
     "kind": "subscription_checkout",
     "status": "queued",
@@ -1689,7 +1869,13 @@ Authorization requirements are cumulative. Role/permission checks also have the 
     "inspectionId": null,
     "cardRequestId": null,
     "refundRequired": false,
+    "amountMinor": null,
+    "planCode": null,
+    "accessStartsAtUtc": null,
+    "accessEndsAtUtc": null,
+    "refundStatus": null,
     "errorCode": null,
+    "resultCode": null,
     "createdAtUtc": "2026-10-18T12:00:00Z",
     "updatedAtUtc": "2026-10-18T12:00:00Z"
   }
@@ -1756,6 +1942,13 @@ Required means the field is declared required in the DTO/validation contract. Nu
 | `scheduledAt` | string | no | yes | max length: 40; max length 40 |
 | `employeeId` | integer (int64) | no | yes | minimum: 1; maximum: 9.223372036854776e+18; range 1–9.223372036854776E+18 |
 | `reason` | string | yes | no | min length: 1; max length: 2000; required; nonblank for strings; max length 2000 |
+
+<a id="model-applestorenotificationrequest"></a>
+### `AppleStoreNotificationRequest`
+
+| JSON field | Type | Required | Nullable | Default / validation |
+|---|---|---|---|---|
+| `signedPayload` | string | yes | no | min length: 1; max length: 65536; required; nonblank for strings; max length 65536 |
 
 <a id="model-assignedemployeeresponse"></a>
 ### `AssignedEmployeeResponse`
@@ -1857,6 +2050,21 @@ Required means the field is declared required in the DTO/validation contract. Nu
 | `traceId` | string | yes | no | — |
 | `code` | string | yes | no | — |
 | `data` | [ConfirmationResponsePagedResponse](#model-confirmationresponsepagedresponse) | no | yes | — |
+
+<a id="model-googlestorenotificationmessage"></a>
+### `GoogleStoreNotificationMessage`
+
+| JSON field | Type | Required | Nullable | Default / validation |
+|---|---|---|---|---|
+| `messageId` | string | yes | no | min length: 1; max length: 128 |
+| `data` | string | yes | no | min length: 1; max length: 65536 |
+
+<a id="model-googlestorenotificationrequest"></a>
+### `GoogleStoreNotificationRequest`
+
+| JSON field | Type | Required | Nullable | Default / validation |
+|---|---|---|---|---|
+| `message` | [GoogleStoreNotificationMessage](#model-googlestorenotificationmessage) | yes | no | required; nonblank for strings |
 
 <a id="model-grantconfirmationsrequest"></a>
 ### `GrantConfirmationsRequest`
@@ -1985,6 +2193,7 @@ Required means the field is declared required in the DTO/validation contract. Nu
 | JSON field | Type | Required | Nullable | Default / validation |
 |---|---|---|---|---|
 | `userId` | integer (int64) | no | no | — |
+| `eligiblePlanCode` | string | no | yes | — |
 | `hasStripeCustomer` | boolean | no | no | — |
 | `hasPriceListAccess` | boolean | no | no | — |
 | `hasProviderVisibility` | boolean | no | no | — |
@@ -2057,6 +2266,8 @@ Required means the field is declared required in the DTO/validation contract. Nu
 
 | JSON field | Type | Required | Nullable | Default / validation |
 |---|---|---|---|---|
+| `fundingBlocked` | boolean | no | no | — |
+| `refundAlreadySucceeded` | boolean | no | no | — |
 | `id` | string (uuid) | no | no | — |
 | `kind` | string | yes | no | — |
 | `status` | string | yes | no | — |
@@ -2064,7 +2275,13 @@ Required means the field is declared required in the DTO/validation contract. Nu
 | `inspectionId` | integer (int64) | no | yes | — |
 | `cardRequestId` | integer (int64) | no | yes | — |
 | `refundRequired` | boolean | no | no | — |
+| `amountMinor` | integer (int64) | no | yes | — |
+| `planCode` | string | no | yes | — |
+| `accessStartsAtUtc` | string (date-time) | no | yes | — |
+| `accessEndsAtUtc` | string (date-time) | no | yes | — |
+| `refundStatus` | string | no | yes | — |
 | `errorCode` | string | no | yes | — |
+| `resultCode` | string | no | yes | — |
 | `createdAtUtc` | string (date-time) | no | no | — |
 | `updatedAtUtc` | string (date-time) | no | no | — |
 
@@ -2101,12 +2318,14 @@ Required means the field is declared required in the DTO/validation contract. Nu
 
 | JSON field | Type | Required | Nullable | Default / validation |
 |---|---|---|---|---|
-| `id` | integer (int64) | no | no | — |
+| `id` | integer (int64) | no | yes | — |
 | `channel` | string | yes | no | — |
-| `amountMinor` | integer (int64) | no | no | — |
+| `amountMinor` | integer (int64) | no | yes | — |
 | `currency` | string | yes | no | — |
 | `isPublished` | boolean | no | no | — |
-| `createdAtUtc` | string (date-time) | no | no | — |
+| `productId` | string | no | yes | — |
+| `basePlanId` | string | no | yes | — |
+| `createdAtUtc` | string (date-time) | no | yes | — |
 
 <a id="model-paymentplanresponse"></a>
 ### `PaymentPlanResponse`
@@ -2161,13 +2380,22 @@ Required means the field is declared required in the DTO/validation contract. Nu
 
 | JSON field | Type | Required | Nullable | Default / validation |
 |---|---|---|---|---|
+| `termId` | integer (int64) | no | no | — |
 | `channel` | string | yes | no | — |
 | `planCode` | string | yes | no | — |
 | `status` | string | yes | no | — |
+| `paidFromUtc` | string (date-time) | no | yes | — |
 | `paidUntilUtc` | string (date-time) | no | yes | — |
-| `cancelAtPeriodEnd` | boolean | no | no | — |
+| `canRenew` | boolean | no | no | — |
+| `canUpgrade` | boolean | no | no | — |
+| `autoRenews` | boolean | no | no | — |
+| `replacementRequired` | boolean | no | no | — |
 | `renewalOffRequired` | boolean | no | no | — |
-| `pendingPlanCode` | string | no | yes | — |
+| `canReplace` | boolean | no | no | — |
+| `manageUrl` | string | no | yes | — |
+| `upcomingPlanCode` | string | no | yes | — |
+| `upcomingStartsAtUtc` | string (date-time) | no | yes | — |
+| `upcomingPaidUntilUtc` | string (date-time) | no | yes | — |
 
 <a id="model-paymenttransactionresponse"></a>
 ### `PaymentTransactionResponse`
@@ -2224,6 +2452,48 @@ Required means the field is declared required in the DTO/validation contract. Nu
 | `code` | string | yes | no | — |
 | `data` | [SavedCardResponse](#model-savedcardresponse)[] | no | yes | — |
 
+<a id="model-storecheckoutrequest"></a>
+### `StoreCheckoutRequest`
+
+| JSON field | Type | Required | Nullable | Default / validation |
+|---|---|---|---|---|
+| `requestId` | string (uuid) | no | no | default: `"00000000-0000-0000-0000-000000000000"` |
+| `consentAccepted` | boolean | no | no | default: `false` |
+| `platform` | string | yes | no | min length: 1; pattern: `^(ios\|android)$`; required; nonblank for strings; pattern: ^(ios\|android)$ |
+| `productId` | string | yes | no | min length: 1; pattern: `^(price_list_year\|provider_year)$`; required; nonblank for strings; pattern: ^(price_list_year\|provider_year)$ |
+| `replacementAccepted` | boolean | no | no | default: `false` |
+
+<a id="model-storecheckoutresponse"></a>
+### `StoreCheckoutResponse`
+
+| JSON field | Type | Required | Nullable | Default / validation |
+|---|---|---|---|---|
+| `contextId` | string (uuid) | no | no | — |
+| `accountToken` | string (uuid) | no | no | — |
+| `productId` | string | yes | no | — |
+| `basePlanId` | string | no | yes | — |
+| `expiresAtUtc` | string (date-time) | no | no | — |
+
+<a id="model-storecheckoutresponseapiresponse"></a>
+### `StoreCheckoutResponseApiResponse`
+
+| JSON field | Type | Required | Nullable | Default / validation |
+|---|---|---|---|---|
+| `traceId` | string | yes | no | — |
+| `code` | string | yes | no | — |
+| `data` | [StoreCheckoutResponse](#model-storecheckoutresponse) | no | yes | — |
+
+<a id="model-storepurchaserequest"></a>
+### `StorePurchaseRequest`
+
+| JSON field | Type | Required | Nullable | Default / validation |
+|---|---|---|---|---|
+| `contextId` | string (uuid) | no | no | default: `"00000000-0000-0000-0000-000000000000"` |
+| `platform` | string | yes | no | min length: 1; pattern: `^(ios\|android)$`; required; nonblank for strings; pattern: ^(ios\|android)$ |
+| `productId` | string | yes | no | min length: 1; pattern: `^(price_list_year\|provider_year)$`; required; nonblank for strings; pattern: ^(price_list_year\|provider_year)$ |
+| `transactionId` | string | no | yes | max length: 128; max length 128 |
+| `purchaseToken` | string | yes | no | min length: 1; max length: 32768; required; nonblank for strings; max length 32768 |
+
 <a id="model-stripewebhookresponse"></a>
 ### `StripeWebhookResponse`
 
@@ -2248,6 +2518,7 @@ Required means the field is declared required in the DTO/validation contract. Nu
 | `requestId` | string (uuid) | no | no | default: `"00000000-0000-0000-0000-000000000000"` |
 | `consentAccepted` | boolean | no | no | default: `false` |
 | `planCode` | string | yes | no | min length: 1; pattern: `^(price_list\|provider)$`; required; nonblank for strings; pattern: ^(price_list\|provider)$ |
+| `replacementAccepted` | boolean | no | no | default: `false` |
 
 <a id="model-updatepaymentplanrequest"></a>
 ### `UpdatePaymentPlanRequest`

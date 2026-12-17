@@ -23,7 +23,7 @@ import { formatLocalTimestamp } from "@/utility/apiValues";
 import { renewalReminder } from "@/utility/paymentRules";
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, type ComponentProps } from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 const RECENT = 3;
 
@@ -45,7 +45,7 @@ export default function HomeScreen() {
   const pendingInspections = useMyInspections({ status: "pending" });
   const pendingQuotes = useMyQuotes({ status: "pending" });
   const account = usePaymentAccount();
-  const reminder = renewalReminder(account.data, Platform.OS);
+  const reminder = renewalReminder(account.data);
   // A plan paid in Apple/Google but not yet confirmed (app closed, no signal) is re-sent here.
   useStorePurchaseRecovery();
   const recentInspections = useMyInspections({});
@@ -93,11 +93,11 @@ export default function HomeScreen() {
     >
       <VisibilityPrompt />
 
-      {/* Guide 23: annual access doesn't renew by itself; remind in the final 30 days. */}
+      {/* Guide 21: a plan that must change, or one ending within 30 days that won't renew. */}
       {reminder ? (
         <View style={styles.section}>
           <Notice tone="warning" message={reminder} />
-          <PrimaryButton title="Renew in Billing" variant="secondary" size="md" leftIcon="refresh-outline" onPress={() => open("/(dashboard)/(menu)/billing")} style={styles.reminderButton} />
+          <PrimaryButton title="Open Billing" variant="secondary" size="md" leftIcon="card-outline" onPress={() => open("/(dashboard)/(menu)/billing")} style={styles.reminderButton} />
         </View>
       ) : null}
 
