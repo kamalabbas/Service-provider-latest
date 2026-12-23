@@ -215,7 +215,7 @@ export default function MenuScreen() {
       </ListSection>
 
       <ThemedText type="footnote" tone="muted" style={styles.version}>
-        Service Provider {Constants.expoConfig?.version ?? ""}
+        AUETE {Constants.expoConfig?.version ?? ""}
       </ThemedText>
 
       <ConfirmModal

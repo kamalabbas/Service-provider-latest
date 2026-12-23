@@ -18,7 +18,7 @@ export function BrandMark({ size = 40 }: { size?: number }) {
     <View
       style={[styles.mark, { width: size, height: size, borderRadius: size / 2, backgroundColor: primary }]}
       accessibilityRole="image"
-      accessibilityLabel="Service Provider"
+      accessibilityLabel="AUETE"
     >
       <Ionicons name="flash" size={size * 0.55} color="#FFFFFF" />
     </View>
@@ -32,7 +32,7 @@ export const Logo = ({ large = true, markOnly = false, style }: LogoProps) => {
     <View style={[large ? styles.stacked : styles.inline, style]}>
       <BrandMark size={large ? 72 : 36} />
       {markOnly ? null : (
-        <Text style={[large ? styles.nameLarge : styles.name, { color: tint }]}>Service Provider</Text>
+        <Text style={[large ? styles.nameLarge : styles.name, { color: tint }]}>AUETE</Text>
       )}
     </View>
   );

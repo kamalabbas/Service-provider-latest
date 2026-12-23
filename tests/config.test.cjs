@@ -63,8 +63,8 @@ function cli(env = {}, args = [], pkg = packageJson) {
 test("an unset local variant uses dev without altering base identity", t => {
   const config = resolveAppConfig(structuredClone(base), {}, fixture(t));
   assert.equal(config.extra.appVariant, "dev");
-  assert.equal(config.name, "Service Provider - Dev");
-  assert.equal(base.name, "Service Provider");
+  assert.equal(config.name, "AUETE - Dev");
+  assert.equal(base.name, "AUETE");
   assert.equal(base.android.package, "com.kimzaster.serviceprovider");
   assert.equal(base.ios.bundleIdentifier, "com.kimzaster.serviceprovider");
   assert.equal(base.scheme, "service-provider");
@@ -87,7 +87,7 @@ for (const [profile, variant, environment, suffix] of [
     assert.equal(eas.build[profile].environment, environment);
     assert.equal(config.android.package, base.android.package + suffix);
     assert.equal(config.ios.bundleIdentifier, base.ios.bundleIdentifier + suffix);
-    assert.equal(config.name, suffix ? "Service Provider - Dev" : "Service Provider");
+    assert.equal(config.name, suffix ? "AUETE - Dev" : "AUETE");
     assert.equal(config.scheme, "service-provider");
     assert.deepEqual(Array.from(config.platforms), ["android", "ios"]);
     assert.equal(config.extra.eas.projectId, base.extra.eas.projectId);
