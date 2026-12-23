@@ -81,7 +81,12 @@ export default function BillingScreen() {
   const tint = useThemeColor({}, "tint");
 
   const refresh = () => { account.refetch(); plans.refetch(); cards.refetch(); };
-  const subscriptionFlow = usePaymentFlow({ kind: "subscription", label: "Annual plan", onSettled: (op) => { if (op.status === "succeeded" && !op.refundRequired) showToast("Your plan is updated.", "success"); } });
+  const channel = planSaleChannel(Platform.OS);
+  const storeName = CHANNEL_NAMES[channel] ?? channel;
+  const inStore = channel !== "stripe";
+  // Phones sell plans only in their store: a plan payment left over from an older version can be
+  // checked or cancelled, but never opens Stripe.
+  const subscriptionFlow = usePaymentFlow({ kind: "subscription", label: "Annual plan", opensPage: () => !inStore, onSettled: (op) => { if (op.status === "succeeded" && !op.refundRequired) showToast("Your plan is updated.", "success"); } });
   // Guide 27: the server checks the exact card; a copy keeps the original and reports CARD_ALREADY_SAVED.
   const cardFlow = usePaymentFlow({ kind: "card-setup", label: "Add a card", onSettled: (op) => {
     if (op.status !== "succeeded") return;
@@ -89,7 +94,7 @@ export default function BillingScreen() {
     else showToast("Card saved.", "success");
   } });
   // Any payment returned from Stripe (plans, bookings, cards) or resumed from the list below.
-  const returnFlow = usePaymentFlow({ kind: "return", label: "Payment" });
+  const returnFlow = usePaymentFlow({ kind: "return", label: "Payment", opensPage: (op) => !(inStore && op.planCode) });
   // Apple/Google: the backend verifies the purchase; it is finished in the store only after that.
   const storeFlow = usePaymentFlow({
     kind: STORE_PURCHASE_KIND,
@@ -109,9 +114,6 @@ export default function BillingScreen() {
   const recoverStore = useStorePurchaseRecovery();
 
   const allPlans = plans.data ?? [];
-  const channel = planSaleChannel(Platform.OS);
-  const storeName = CHANNEL_NAMES[channel] ?? channel;
-  const inStore = channel !== "stripe";
   const storePrices = useStorePrices(inStore ? allPlans.flatMap((plan) => {
     const productId = planProductId(plan, channel);
     return productId ? [{ productId, basePlanId: planPrice(plan, channel)?.basePlanId ?? null }] : [];
@@ -229,6 +231,8 @@ export default function BillingScreen() {
           onDone={() => { activeFlow.reset(); refresh(); }}
           onRefresh={refresh}
           successAction={createdLink(activeFlow.operation)}
+          source={activeFlow === storeFlow ? "store"
+            : inStore && (activeFlow === subscriptionFlow || (activeFlow === returnFlow && !!activeFlow.operation?.planCode)) ? "retired" : "stripe"}
         />
       ) : null}
       {storeBuying ? <Loader visible overlay={false} message={`Waiting for ${storeName}…`} /> : null}

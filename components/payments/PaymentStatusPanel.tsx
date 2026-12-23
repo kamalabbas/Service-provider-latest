@@ -8,7 +8,7 @@ import { cancelPaymentOperation } from "@/services/paymentService";
 import { useAuthStore } from "@/stores/authStore";
 import { useToastStore } from "@/stores/toastStore";
 import { canDeletePayments } from "@/utility/access";
-import { isOperationSettled, operationView } from "@/utility/paymentRules";
+import { isOperationSettled, operationView, type OperationSource } from "@/utility/paymentRules";
 import { createUuid } from "@/utility/uuid";
 import { useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
@@ -25,6 +25,8 @@ type PaymentStatusPanelProps = {
   successAction?: { title: string; onPress: () => void };
   /** How the customer came back from Stripe (usePaymentFlow's `returned`). */
   returned?: "success" | "cancel" | "closed" | null;
+  /** Store purchases and retired Stripe plan payments never open Stripe's page. */
+  source?: OperationSource;
 };
 
 /** While back from Stripe and the server hasn't confirmed yet. */
@@ -36,7 +38,7 @@ const WAITING_TEXT = {
 
 // Guide 21: where a payment stands, from the server's verified state. Leaving Stripe's page is
 // never treated as payment; this keeps checking until the operation settles.
-export function PaymentStatusPanel({ operation, loading, onReopen, onDone, onRefresh, successAction, returned }: PaymentStatusPanelProps) {
+export function PaymentStatusPanel({ operation, loading, onReopen, onDone, onRefresh, successAction, returned, source = "stripe" }: PaymentStatusPanelProps) {
   const user = useAuthStore((state) => state.user);
   const showToast = useToastStore((state) => state.showToast);
   const surface = useThemeColor({}, "surface");
@@ -55,10 +57,11 @@ export function PaymentStatusPanel({ operation, loading, onReopen, onDone, onRef
 
   const settled = isOperationSettled(operation);
   const waiting = !settled && returned ? WAITING_TEXT[returned] : null;
-  const view = waiting ? { ...operationView(operation), ...waiting } : operationView(operation);
+  const view = waiting ? { ...operationView(operation, source), ...waiting } : operationView(operation, source);
   // Back from Stripe with its success link: a clear loading state until the server confirms.
   const confirming = !settled && returned === "success";
-  const canCancel = !settled && !confirming && canDeletePayments(user);
+  // A store purchase is already paid while it's being checked, so there is nothing to cancel here.
+  const canCancel = !settled && !confirming && source !== "store" && canDeletePayments(user);
 
   // Cancels an unpaid Checkout with its own request ID, then re-reads the original operation.
   const cancel = async () => {
@@ -90,7 +93,7 @@ export function PaymentStatusPanel({ operation, loading, onReopen, onDone, onRef
       <ThemedText type="callout" style={confirming ? styles.center : undefined}>{view.text}</ThemedText>
       <ThemedText type="footnote" tone="muted" selectable>{`Reference ${operation.id}`}</ThemedText>
 
-      {operation.status === "requires_action" && operation.checkoutUrl && !confirming ? (
+      {operation.status === "requires_action" && operation.checkoutUrl && !confirming && source === "stripe" ? (
         <PrimaryButton title="Open the secure payment page" leftIcon="lock-closed-outline" onPress={onReopen} />
       ) : null}
       {settled && operation.status === "succeeded" && successAction ? (

@@ -166,6 +166,8 @@ export interface PaymentFlowOptions {
   serverErrorMessage?: (error: AppError) => string;
   /** Shown when the server didn't answer; defaults to "tap again, you won't be charged twice". */
   uncertainMessage?: string;
+  /** Return false for an operation whose Stripe page must not be opened; it is still tracked. */
+  opensPage?: (operation: PaymentOperation) => boolean;
 }
 
 /**
@@ -173,7 +175,7 @@ export interface PaymentFlowOptions {
  * operation, open Stripe when it needs action, and poll the verified outcome. Coming back
  * from Stripe is never treated as proof of payment.
  */
-export function usePaymentFlow({ kind, label, onSettled, serverErrorMessage, uncertainMessage }: PaymentFlowOptions) {
+export function usePaymentFlow({ kind, label, onSettled, serverErrorMessage, uncertainMessage, opensPage }: PaymentFlowOptions) {
   const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
   const accountId = user?.id ?? null;
@@ -235,11 +237,11 @@ export function usePaymentFlow({ kind, label, onSettled, serverErrorMessage, unc
 
   // Open Stripe automatically the first time an operation asks for it.
   useEffect(() => {
-    if (current?.status === "requires_action" && current.checkoutUrl && opened.current !== current.id) {
+    if (current?.status === "requires_action" && current.checkoutUrl && opened.current !== current.id && opensPage?.(current) !== false) {
       opened.current = current.id;
       void open(current.checkoutUrl);
     }
-  }, [current, open]);
+  }, [current, open, opensPage]);
 
   // Settle once: forget it, refresh billing and anything it created.
   useEffect(() => {

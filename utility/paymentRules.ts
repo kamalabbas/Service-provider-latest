@@ -75,8 +75,21 @@ export interface OperationView {
   tone: "info" | "success" | "warning" | "danger";
 }
 
+/**
+ * How a payment is made: "store" is a plan paid in Google Play or the App Store; "retired" is a
+ * plan payment an older version started on Stripe, which phones no longer open.
+ */
+export type OperationSource = "stripe" | "store" | "retired";
+
 /** What to tell the member about an operation, in plain language. */
-export function operationView(operation: Pick<PaymentOperation, "status" | "refundRequired" | "errorCode"> & Partial<Pick<PaymentOperation, "amountMinor" | "accessEndsAtUtc" | "refundStatus">>): OperationView {
+export function operationView(operation: Pick<PaymentOperation, "status" | "refundRequired" | "errorCode"> & Partial<Pick<PaymentOperation, "amountMinor" | "accessEndsAtUtc" | "refundStatus">>, source: OperationSource = "stripe"): OperationView {
+  // The store takes the money before our server checks it, so never say "nothing was charged".
+  if (source === "store" && operation.status === "failed") {
+    return { title: "Payment not confirmed", text: `${storePurchaseErrorMessage({ code: operation.errorCode ?? undefined })}${operation.errorCode ? ` (${operation.errorCode})` : ""}`, tone: "warning" };
+  }
+  if (source === "retired" && operation.status === "requires_action") {
+    return { title: "Old payment, not finished", text: "This payment was started in an older version of the app and wasn't paid. Cancel it, then subscribe again below.", tone: "info" };
+  }
   // A plan purchase says until when its paid year runs.
   if (operation.status === "succeeded" && !operation.refundRequired && operation.accessEndsAtUtc) {
     const until = new Date(operation.accessEndsAtUtc).toLocaleDateString();
@@ -133,7 +146,7 @@ export const STORE_RETRY_MESSAGE = "Your payment went through, but we couldn't c
 export function storePurchaseErrorMessage(error: { code?: string }): string {
   switch (error.code) {
     case "STORE_PURCHASE_INVALID":
-      return "The store couldn't verify this purchase. If you were charged, the store refunds unconfirmed purchases automatically, or contact support.";
+      return "We couldn't verify this purchase with the store. Don't buy again yet: if you were charged, the store refunds purchases we can't confirm. Contact support if you need help.";
     case "STORE_PURCHASE_USED":
       return "This purchase is already linked to another account. Contact support if you need help.";
     case "PLAN_NOT_ELIGIBLE":

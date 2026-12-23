@@ -155,6 +155,15 @@ test('operation outcomes: polling until settled; refund-required success is expl
   assert.match(rules.operationView({ status: 'succeeded', refundRequired: true }).text, /refunded automatically/);
   assert.match(rules.operationView({ status: 'review_required', refundRequired: false }).text, /don't need to pay again/);
   assert.match(rules.operationView({ status: 'failed', refundRequired: false, errorCode: 'card_declined' }).text, /card_declined/);
+  for (const errorCode of ['STORE_PURCHASE_INVALID', 'OTHER', null]) {
+    const view = rules.operationView({ status: 'failed', refundRequired: false, errorCode }, 'store');
+    assert.doesNotMatch(view.text, /nothing was charged/i, 'The store may already have charged');
+    assert.match(view.text, /Don't buy again/);
+    if (errorCode) assert.ok(view.text.includes(errorCode), 'The code is shown for support');
+  }
+  assert.doesNotMatch(rules.operationView({ status: 'requires_action', refundRequired: false }, 'retired').text, /Stripe/, 'An old plan payment can only be cancelled');
+  assert.match(rules.operationView({ status: 'requires_action', refundRequired: false }, 'retired').text, /Cancel it/);
+  assert.match(rules.operationView({ status: 'requires_action', refundRequired: false }).text, /Stripe/, 'Cards and inspections still use Stripe');
 });
 
 test('money in cents: formatted as AUD including zero', () => {
