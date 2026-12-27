@@ -23,6 +23,17 @@ function validateHubUrl(value) {
   }
 }
 
+// Handoff 30: the public account deletion page. The app adds nothing to it, so no query is allowed.
+function validateDeletionUrl(value) {
+  if (value === undefined || value === "") return;
+  let url;
+  try { url = new URL(value); } catch { /* Report only controlled configuration text. */ }
+  if (!url || value !== value.trim() || !value.startsWith('https://') || url.protocol !== 'https:' ||
+      !url.hostname || url.username || url.password || url.search || url.hash || url.pathname === '/') {
+    throw new Error("EXPO_PUBLIC_ACCOUNT_DELETION_URL must be an absolute HTTPS page URL (e.g. https://<public-web-host>/delete-account), without credentials, query parameters, fragments, or surrounding whitespace.");
+  }
+}
+
 // Guide 23: Stripe returns to the HTTPS /billing page; with an origin set, Android App Links and
 // iOS Universal Links open that page in the app. The hosting team publishes the verification
 // files (/.well-known/assetlinks.json and apple-app-site-association) on that origin.
@@ -44,6 +55,7 @@ function resolveAppConfig(config, env, projectRoot) {
   }
   validateApiUrl(env.EXPO_PUBLIC_BASE_URL);
   validateHubUrl(env.EXPO_PUBLIC_SIGNALR_URL);
+  validateDeletionUrl(env.EXPO_PUBLIC_ACCOUNT_DELETION_URL);
   const linkHost = appLinkHost(env.APP_LINK_ORIGIN);
   const isDev = variant === "dev";
   const devFile = "./google-services.dev.json";
@@ -83,6 +95,10 @@ function configurationWarnings(config, env, projectRoot) {
   const warnings = [];
   if (!env.EXPO_PUBLIC_BASE_URL) {
     warnings.push("EXPO_PUBLIC_BASE_URL is unset; backend-dependent features remain disabled. Supply an approved URL locally or in the selected EAS environment.");
+  }
+  // The DEV API has a known deletion page (utility/accountDeletion.ts); any other backend needs its own.
+  if (env.EXPO_PUBLIC_BASE_URL && !env.EXPO_PUBLIC_ACCOUNT_DELETION_URL && new URL(env.EXPO_PUBLIC_BASE_URL).hostname !== "dev-api-sp.auete.store") {
+    warnings.push("EXPO_PUBLIC_ACCOUNT_DELETION_URL is unset; Delete account and data can't open its page. The stores require it for a public release.");
   }
   if (!env.EXPO_PUBLIC_SIGNALR_URL) {
     warnings.push("EXPO_PUBLIC_SIGNALR_URL is unset; live updates are off and screens refresh over HTTP only.");

@@ -85,6 +85,13 @@ export interface StoreContext {
   productId: string;
   userId: string;
   createdAtUtc: string;
+  platform?: "ios" | "android";
+  basePlanId?: string | null;
+  /** The store sheet can be opened (again) for this context until then. */
+  expiresAtUtc?: string;
+  replacementAccepted?: boolean;
+  /** "purchased": the store took the purchase; "settled": checked, and it didn't succeed. */
+  state?: "purchased" | "settled";
 }
 
 export async function rememberStoreContext(item: StoreContext) {
@@ -92,15 +99,38 @@ export async function rememberStoreContext(item: StoreContext) {
   await write(STORE_CONTEXT_KEY, [...items, item]);
 }
 
+export async function markStoreContext(contextId: string, state: NonNullable<StoreContext["state"]>) {
+  await write(STORE_CONTEXT_KEY, (await read<StoreContext>(STORE_CONTEXT_KEY)).map((item) => (item.contextId === contextId ? { ...item, state } : item)));
+}
+
+/** Unexpired contexts of this account that still wait for a result, newest last. */
+export async function listOpenStoreContexts(userId: string, now = Date.now()): Promise<StoreContext[]> {
+  return (await read<StoreContext>(STORE_CONTEXT_KEY)).filter((item) =>
+    item.userId === userId && item.state !== "settled" && !!item.expiresAtUtc && Date.parse(item.expiresAtUtc) > now);
+}
+
 /**
- * The context a store purchase belongs to: the one whose account token the store returned, else
- * the newest for the same product and account (the store doesn't always return the token).
+ * The attempt to resume instead of opening another: one already bought for this product, else one
+ * opened with the same choices whose store sheet was closed without buying.
+ */
+export async function findOpenStoreContext(input: { userId: string; platform: "ios" | "android"; productId: string; replacementAccepted: boolean }, now = Date.now()): Promise<StoreContext | null> {
+  const open = (await listOpenStoreContexts(input.userId, now)).filter((item) => item.platform === input.platform && item.productId === input.productId);
+  return open.filter((item) => item.state === "purchased").pop()
+    ?? open.filter((item) => !!item.replacementAccepted === input.replacementAccepted).pop()
+    ?? null;
+}
+
+/**
+ * The context a store purchase belongs to: the one whose account token the store returned. A token
+ * that matches none belongs to another AUETE account (or a lost context), so nothing is guessed.
+ * Only when the store returned no token, the newest for the same product and account is used.
  */
 export async function findStoreContext(userId: string, productId: string, accountToken?: string | null): Promise<StoreContext | null> {
   const mine = (await read<StoreContext>(STORE_CONTEXT_KEY)).filter((item) => item.userId === userId);
   if (accountToken) {
-    const exact = mine.filter((item) => item.accountToken === accountToken && item.productId === productId).pop();
-    if (exact) return exact;
+    // Apple returns the token in upper case.
+    const token = accountToken.toLowerCase();
+    return mine.filter((item) => item.accountToken.toLowerCase() === token && item.productId === productId).pop() ?? null;
   }
   return mine.filter((item) => item.productId === productId).pop() ?? null;
 }

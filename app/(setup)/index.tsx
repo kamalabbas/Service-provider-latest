@@ -1,3 +1,4 @@
+import { DeleteAccountRow } from "@/components/account/DeleteAccountRow";
 import { ThemedText } from "@/components/ThemedText";
 import { Loader } from "@/components/ui/loader";
 import { ListRow, ListSection } from "@/components/ui/ListSection";
@@ -59,6 +60,10 @@ export default function SetupScreen() {
             onPress={() => router.push("/(setup)/support")} />
         </ListSection>
       ) : null}
+
+      <ListSection title="Account">
+        <DeleteAccountRow />
+      </ListSection>
 
       <PrimaryButton title="Log out" variant="secondary" leftIcon="log-out-outline" onPress={logoutAndGoToLogin} />
     </Screen>

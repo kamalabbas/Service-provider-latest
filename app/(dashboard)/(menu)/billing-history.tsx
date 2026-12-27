@@ -8,9 +8,10 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { Spacing } from "@/constants/Theme";
 import { useInspectionRefunds, usePaymentConfirmations, usePaymentTransactions } from "@/hooks/usePayments";
 import { useCardRefunds } from "@/hooks/useCardRequests";
+import { useRefreshOnReturn } from "@/hooks/useRefreshOnReturn";
 import { useToastStore } from "@/stores/toastStore";
 import { formatLocalTimestamp } from "@/utility/apiValues";
-import { FUNDING_LABELS, REFUND_STATUS_LABELS, formatMinor, isTrustedReceiptUrl } from "@/utility/paymentRules";
+import { FUNDING_LABELS, REFUND_STATUS_LABELS, formatMinor, isTrustedReceiptUrl, transactionLabels } from "@/utility/paymentRules";
 import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
 import { StyleSheet } from "react-native";
@@ -23,13 +24,7 @@ const TABS = [
   { label: "Free credits", value: "credits" },
 ] as const satisfies readonly { label: string; value: Tab }[];
 
-const PURPOSE_LABELS: Record<string, string> = {
-  subscription: "Subscription",
-  inspection_confirmation: "Inspection booking fee",
-  card_request: "Membership card",
-};
-
-// Guide 21/22: charges with receipts, automatic refunds (inspections and cards) and free credits.
+// Guide 21/22, handoff 30: card, App Store and Google Play payments (each renewal is its own row), automatic refunds (inspections and cards) and free credits.
 export default function BillingHistoryScreen() {
   const showToast = useToastStore((state) => state.showToast);
   const [tab, setTab] = useState<Tab>("payments");
@@ -37,6 +32,9 @@ export default function BillingHistoryScreen() {
   const refunds = useInspectionRefunds();
   const cardRefunds = useCardRefunds();
   const confirmations = usePaymentConfirmations();
+
+  // A Google Play payment can appear a little after the plan starts.
+  useRefreshOnReturn(() => { void transactions.refetch(); });
 
   const openReceipt = async (url?: string | null) => {
     if (!isTrustedReceiptUrl(url)) return showToast("This receipt link can't be opened.", "error");
@@ -58,16 +56,18 @@ export default function BillingHistoryScreen() {
           <Notice message="No payments yet." />
         ) : (
           <>
-            <ListSection footer="Tap a payment to open its Stripe receipt.">
+            <ListSection footer="Tap a payment marked Receipt to open it. For App Store and Google Play payments, your receipts are in your store account.">
               {(transactions.data ?? []).map((item) => (
                 <ListRow
                   key={item.id}
                   icon={item.refundedMinor > 0 ? "return-down-back-outline" : "receipt-outline"}
-                  title={`${PURPOSE_LABELS[item.purpose] ?? item.purpose} · ${formatMinor(item.amountMinor, item.currency)}`}
+                  title={`${transactionLabels(item).title} · ${formatMinor(item.amountMinor, item.currency)}`}
                   subtitle={[
                     formatLocalTimestamp(item.createdAtUtc),
+                    transactionLabels(item).channel,
                     item.refundedMinor > 0 ? `${formatMinor(item.refundedMinor, item.currency)} refunded` : null,
                     item.isDisputed ? "Disputed" : null,
+                    item.receiptUrl ? "Receipt" : null,
                   ].filter(Boolean).join(" · ")}
                   onPress={item.receiptUrl ? () => openReceipt(item.receiptUrl) : undefined}
                 />

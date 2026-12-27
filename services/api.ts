@@ -40,6 +40,7 @@ const requestPolicies: Record<string, RequestPolicy> = {
   "/api/notifications/installations": { refresh: true, silent: true },
   // Backend request 7: also re-sent in the background; Billing shows its own message.
   "/api/payments/store-purchases": { refresh: true, silent: true },
+  "/api/payments/store-checkout": { refresh: true, silent: true },
 };
 
 const getRequestPolicy = (config?: AxiosRequestConfig): RequestPolicy => {

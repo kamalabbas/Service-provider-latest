@@ -1,7 +1,12 @@
-import type { PaymentOperation } from "@/interfaces/payment.interface";
-import { findStoreContext, forgetStoreContext, rememberStoreContext, type StoreContext } from "@/services/paymentFlow";
+import { toAppError } from "@/services/apiError";
+import {
+  clearSubmit, findOpenStoreContext, findStoreContext, forgetStoreContext, listOpenStoreContexts, markStoreContext, rememberStoreContext, requestIdFor,
+  type StoreContext,
+} from "@/services/paymentFlow";
 import { confirmStorePurchase, startStoreCheckout } from "@/services/paymentService";
+import { billingPeriodText, isOperationSettled, storeCheckoutErrorMessage } from "@/utility/paymentRules";
 import { createUuid } from "@/utility/uuid";
+import { isAxiosError } from "axios";
 import Constants from "expo-constants";
 import {
   deepLinkToSubscriptions,
@@ -30,6 +35,9 @@ import { Linking, Platform } from "react-native";
 
 export const STORE_PURCHASE_KIND = "store-purchase";
 
+/** Our own code: an earlier purchase attempt has to be resolved before another can start. */
+const PURCHASE_IN_PROGRESS = "purchase-in-progress";
+
 /** A store purchase that didn't go through; `cancelled` when the customer closed the store sheet. */
 export class StorePurchaseError extends Error {
   constructor(message: string, readonly code: string | null = null) {
@@ -39,6 +47,7 @@ export class StorePurchaseError extends Error {
 
   get cancelled() { return this.code === ErrorCode.UserCancelled; }
   get alreadyOwned() { return this.code === ErrorCode.AlreadyOwned; }
+  get inProgress() { return this.code === PURCHASE_IN_PROGRESS; }
 }
 
 const toStoreError = (error: unknown) => {
@@ -82,20 +91,36 @@ function googleOffer(product: ProductSubscription | undefined, basePlanId?: stri
   return offers.find((offer) => !offer.id || offer.id === offer.basePlanIdAndroid) ?? offers[0] ?? null;
 }
 
-/** The store's own price text per product ID (localised by the store, e.g. "A$50.00"). */
-export async function loadStorePrices(items: readonly StoreProduct[]): Promise<Record<string, string>> {
+export interface StorePrice {
+  /** Localised by the store, e.g. "A$50.00". */
+  price: string;
+  /** How often it renews, e.g. "year"; null when the store didn't say. */
+  period: string | null;
+}
+
+function storePeriod(product: ProductSubscription | undefined, offer: ReturnType<typeof googleOffer>) {
+  if (product?.platform === "ios") {
+    return product.subscriptionPeriodUnitIOS ? billingPeriodText({ unit: product.subscriptionPeriodUnitIOS, value: Number(product.subscriptionPeriodNumberIOS ?? 1) }) : null;
+  }
+  // The last pricing phase is the regular price, after any trial or introductory one.
+  return billingPeriodText(offer?.pricingPhasesAndroid?.pricingPhaseList.at(-1)?.billingPeriod) ?? billingPeriodText(offer?.period);
+}
+
+/** The store's own price and renewal period per product ID. */
+export async function loadStorePrices(items: readonly StoreProduct[]): Promise<Record<string, StorePrice>> {
   if (!items.length) return {};
   const products = await loadSubscriptions(items.map((item) => item.productId));
   return Object.fromEntries(items.flatMap((item) => {
     const product = products.find((candidate) => candidate.id === item.productId);
-    const price = googleOffer(product, item.basePlanId)?.displayPrice ?? product?.displayPrice;
-    return price ? [[item.productId, price]] : [];
+    const offer = googleOffer(product, item.basePlanId);
+    const price = offer?.displayPrice ?? product?.displayPrice;
+    return price ? [[item.productId, { price, period: storePeriod(product, offer) }]] : [];
   }));
 }
 
 /** Opens the store's subscription sheet for an opened context and resolves with the purchase. */
-async function requestSubscription(context: StoreContext, basePlanId?: string | null): Promise<Purchase> {
-  const { productId, accountToken } = context;
+async function requestSubscription(context: StoreContext): Promise<Purchase> {
+  const { productId, accountToken, basePlanId } = context;
   let offerToken: string | null = null;
   if (Platform.OS === "android") {
     offerToken = googleOffer((await loadSubscriptions([productId]))[0], basePlanId)?.offerTokenAndroid ?? null;
@@ -126,29 +151,79 @@ async function requestSubscription(context: StoreContext, basePlanId?: string | 
   });
 }
 
+const errorText = (error: unknown) => {
+  try { return isAxiosError(error) ? JSON.stringify(error.response?.data ?? "") : ""; } catch { return ""; }
+};
+
+const clock = (value: string) => new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/** The server refuses a second purchase while one is open: say until when. */
+async function purchaseInProgress(userId: string) {
+  const until = (await listOpenStoreContexts(userId)).pop()?.expiresAtUtc;
+  return new StorePurchaseError(`An earlier purchase is still open, so a new one can't start yet. Please try again ${until ? `after ${clock(until)}` : "in about 30 minutes"}.`, PURCHASE_IN_PROGRESS);
+}
+
+/**
+ * Handoff 30: one purchase attempt has one request ID, saved before the server is called and kept
+ * until it answers, so a retry after a lost answer continues the same attempt. An attempt whose
+ * store sheet was closed is resumed until it expires (30 minutes).
+ */
+async function openStoreContext(userId: string, product: StoreProduct, replacementAccepted: boolean): Promise<StoreContext> {
+  const platform = storePlatform();
+  const { productId } = product;
+  const saved = await findOpenStoreContext({ userId, platform, productId, replacementAccepted });
+  if (saved?.state === "purchased") {
+    throw new StorePurchaseError("Your earlier payment is still being processed. Don't buy again: your plan starts once it's confirmed.", PURCHASE_IN_PROGRESS);
+  }
+  if (saved) return saved;
+
+  const kind = `store-checkout:${platform}:${productId}`;
+  for (;;) {
+    let reused = true;
+    const requestId = await requestIdFor(kind, String(replacementAccepted), userId, () => { reused = false; return createUuid(); });
+    let checkout;
+    try {
+      checkout = (await startStoreCheckout({ requestId, consentAccepted: true, platform, productId, replacementAccepted })).data;
+    } catch (error) {
+      const info = toAppError(error);
+      // Only a definite refusal ends the attempt; after a lost answer or a server fault the
+      // purchase may be open, so the same request ID is sent again.
+      if (info.kind === "http" && info.status! < 500 && ![401, 408, 429].includes(info.status!)) await clearSubmit(kind, userId);
+      if (/already in progress/i.test(errorText(error))) throw await purchaseInProgress(userId);
+      throw new StorePurchaseError(isAxiosError(error) || !(error instanceof Error) ? storeCheckoutErrorMessage(info) : error.message);
+    }
+    if (!checkout?.contextId || !checkout.accountToken) throw new StorePurchaseError("The purchase couldn't be started. Please try again.");
+    // A request ID kept from long ago returns its old, expired purchase: start a fresh one.
+    if (reused && Date.parse(checkout.expiresAtUtc) <= Date.now()) {
+      await clearSubmit(kind, userId);
+      continue;
+    }
+    const context: StoreContext = {
+      contextId: checkout.contextId,
+      accountToken: checkout.accountToken,
+      productId: checkout.productId || productId,
+      basePlanId: checkout.basePlanId ?? product.basePlanId ?? null,
+      expiresAtUtc: checkout.expiresAtUtc,
+      createdAtUtc: new Date().toISOString(),
+      userId,
+      platform,
+      replacementAccepted,
+    };
+    await rememberStoreContext(context);
+    await clearSubmit(kind, userId);
+    return context;
+  }
+}
+
 /**
  * Buys a yearly plan: opens the purchase with the backend (step 1), remembers the context so the
  * purchase can be re-sent after a crash or reinstall, then opens the store sheet (step 2). A
  * Google purchase can come back "pending" (paid later at a shop): it isn't paid yet.
  */
 export async function buyStoreSubscription(userId: string, product: StoreProduct, replacementAccepted: boolean) {
-  const checkout = (await startStoreCheckout({
-    requestId: createUuid(),
-    consentAccepted: true,
-    platform: storePlatform(),
-    productId: product.productId,
-    replacementAccepted,
-  })).data;
-  if (!checkout?.contextId || !checkout.accountToken) throw new StorePurchaseError("The purchase couldn't be started. Please try again.");
-  const context: StoreContext = {
-    contextId: checkout.contextId,
-    accountToken: checkout.accountToken,
-    productId: checkout.productId || product.productId,
-    userId,
-    createdAtUtc: new Date().toISOString(),
-  };
-  await rememberStoreContext(context);
-  const purchase = await requestSubscription(context, checkout.basePlanId ?? product.basePlanId);
+  const context = await openStoreContext(userId, product, replacementAccepted);
+  const purchase = await requestSubscription(context);
+  await markStoreContext(context.contextId, "purchased");
   return { purchase, context };
 }
 
@@ -183,11 +258,14 @@ export async function finishStorePurchase(purchase: Purchase | null, contextId?:
   }
 }
 
-/** Paid purchases the backend hasn't confirmed: unfinished on iPhone, unacknowledged on Google. */
-export async function unfinishedStorePurchases(): Promise<Purchase[]> {
+/**
+ * Paid purchases the backend hasn't confirmed: unfinished on iPhone, unacknowledged on Google.
+ * `owned` returns everything this store account owns, for when the store says "already owned".
+ */
+export async function unfinishedStorePurchases(owned = false): Promise<Purchase[]> {
   await connect();
-  const purchases: Purchase[] = Platform.OS === "ios"
-    ? await getPendingTransactionsIOS()
+  const purchases: Purchase[] = owned ? await getAvailablePurchases()
+    : Platform.OS === "ios" ? await getPendingTransactionsIOS()
     : (await getAvailablePurchases()).filter((purchase) => "isAcknowledgedAndroid" in purchase && purchase.isAcknowledgedAndroid === false);
   return purchases.filter((purchase) => purchase.purchaseState === "purchased" && !!purchase.purchaseToken);
 }
@@ -197,41 +275,58 @@ const purchaseAccountToken = (purchase: Purchase) =>
   ?? ("obfuscatedAccountIdAndroid" in purchase ? purchase.obfuscatedAccountIdAndroid : null)
   ?? null;
 
-let recovering: Promise<number> | null = null;
+export interface StoreRecovery {
+  /** How many purchases the backend confirmed. */
+  confirmed: number;
+  /** A re-sent purchase still being checked, or refused for the first time: follow it by its context ID. */
+  open: { purchase: Purchase; contextId: string } | null;
+}
+
+let recovering: { accountId: string; run: Promise<StoreRecovery> } | null = null;
+
+async function resendPurchases(accountId: string, owned: boolean): Promise<StoreRecovery> {
+  const result: StoreRecovery = { confirmed: 0, open: null };
+  try {
+    for (const purchase of await unfinishedStorePurchases(owned)) {
+      try {
+        const context = await findStoreContext(accountId, purchase.productId, purchaseAccountToken(purchase));
+        // Without its context the purchase belongs to another account on this phone, or the
+        // context was lost; the backend links it through the store's notifications instead.
+        if (!context) continue;
+        const operation = (await sendStorePurchase(purchase, context.contextId)).data;
+        if (!operation) continue;
+        if (operation.status === "succeeded") {
+          await finishStorePurchase(purchase, context.contextId);
+          result.confirmed += 1;
+        } else if (!isOperationSettled(operation) || context.state !== "settled") {
+          result.open = { purchase, contextId: context.contextId };
+        }
+      } catch {
+        // Rejected or offline: it stays unfinished and is tried again next time.
+      }
+    }
+  } catch {
+    // The store isn't reachable right now.
+  }
+  return result;
+}
 
 /**
  * Re-sends paid purchases the backend hasn't confirmed (the app closed, or the network failed),
- * each with its original context, and finishes the confirmed ones. Returns how many were
- * confirmed. Never throws.
+ * each with its original context, and finishes the confirmed ones. Never throws.
  */
-export function recoverStorePurchases(accountId: string, onConfirmed?: (operation: PaymentOperation) => void): Promise<number> {
-  if (!storeAvailable()) return Promise.resolve(0);
-  recovering ??= (async () => {
-    let confirmed = 0;
-    try {
-      for (const purchase of await unfinishedStorePurchases()) {
-        try {
-          const context = await findStoreContext(accountId, purchase.productId, purchaseAccountToken(purchase));
-          // Without its context the purchase belongs to another account on this phone, or the
-          // context was lost; the backend links it through the store's notifications instead.
-          if (!context) continue;
-          const operation = (await sendStorePurchase(purchase, context.contextId)).data;
-          if (operation?.status !== "succeeded") continue;
-          await finishStorePurchase(purchase, context.contextId);
-          confirmed += 1;
-          onConfirmed?.(operation);
-        } catch {
-          // Rejected or offline: it stays unfinished and is tried again next time.
-        }
-      }
-    } catch {
-      // The store isn't reachable right now.
-    } finally {
-      recovering = null;
-    }
-    return confirmed;
+export function recoverStorePurchases(accountId: string, owned = false): Promise<StoreRecovery> {
+  if (!storeAvailable()) return Promise.resolve({ confirmed: 0, open: null });
+  if (recovering?.accountId === accountId && !owned) return recovering.run;
+  const previous = recovering?.run;
+  const run = (async () => {
+    await previous;
+    return resendPurchases(accountId, owned);
   })();
-  return recovering;
+  const entry = { accountId, run };
+  recovering = entry;
+  void run.then(() => { if (recovering === entry) recovering = null; });
+  return run;
 }
 
 /** Opens the store's subscription settings (manage or cancel), using the backend's link when given. */

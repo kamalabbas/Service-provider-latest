@@ -10,10 +10,12 @@ const vm = require('node:vm');
 const ts = require('typescript');
 
 const calls = [];
+/** Per test: answers (or throws for) a POST. */
+let answer = null;
 const record = method => async (url, ...rest) => {
   const withBody = method === 'post' || method === 'put';
   calls.push({ method, url, body: withBody ? rest[0] : undefined, params: withBody ? undefined : rest[0]?.params });
-  return { traceId: 'trace', code: 'Success', data: null };
+  return { traceId: 'trace', code: 'Success', data: (withBody && answer?.(url, rest[0])) || null };
 };
 const api = { getData: record('get'), postData: record('post'), putData: record('put'), deleteData: record('delete') };
 
@@ -21,7 +23,30 @@ const secure = new Map();
 const opened = [];
 const returns = [];
 let nextSession = { type: 'dismiss' };
+// A pretend Google Play: what buying does, and what the store account owns.
+const store = { buy: null, owned: [], sheets: [] };
+const listeners = {};
+const listen = name => callback => { listeners[name] = callback; return { remove() { delete listeners[name]; } }; };
 const stubs = {
+  axios: require('axios'),
+  'expo-constants': { default: {}, __esModule: true },
+  'react-native': { Platform: { OS: 'android' }, Linking: {} },
+  'expo-iap': {
+    ErrorCode: { UserCancelled: 'user-cancelled', AlreadyOwned: 'already-owned' },
+    initConnection: async () => true,
+    getUserFriendlyErrorMessage: error => error.message,
+    fetchProducts: async ({ skus }) => skus.map(id => ({ id, type: 'subs', platform: 'android', displayPrice: 'A$50.00', subscriptionOffers: [
+      { id: 'annual', basePlanIdAndroid: 'annual', offerTokenAndroid: 'offer', displayPrice: 'A$50.00', pricingPhasesAndroid: { pricingPhaseList: [{ billingPeriod: 'P1Y' }] } }] })),
+    getAvailablePurchases: async () => store.owned,
+    getPendingTransactionsIOS: async () => [],
+    purchaseUpdatedListener: listen('updated'),
+    purchaseErrorListener: listen('error'),
+    requestPurchase: async ({ request }) => {
+      store.sheets.push(request.google.obfuscatedAccountId);
+      const result = store.buy(request.google);
+      if (result.code) listeners.error(result); else listeners.updated(result);
+    },
+  },
   'expo-secure-store': {
     getItemAsync: async key => secure.get(key) ?? null,
     setItemAsync: async (key, value) => { secure.set(key, value); },
@@ -41,7 +66,7 @@ function load(file) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   }).outputText;
   vm.runInNewContext(code, {
-    module: sandbox, exports: sandbox.exports, encodeURIComponent, URL, Intl, Promise,
+    module: sandbox, exports: sandbox.exports, encodeURIComponent, URL, Intl, Promise, Date, process: { env: {} },
     require: id => {
       if (id === './api') return api;
       if (id in stubs) return stubs[id];
@@ -62,7 +87,7 @@ const access = load('utility/access.ts');
 const plain = value => JSON.parse(JSON.stringify(value));
 
 const ID = '0f8c3c2a-1b2c-4d3e-8f4a-5b6c7d8e9f00';
-test.beforeEach(() => { calls.length = 0; secure.clear(); opened.length = 0; });
+test.beforeEach(() => { calls.length = 0; secure.clear(); opened.length = 0; answer = null; store.owned = []; store.sheets = []; });
 
 test('member routes: account, plans, cards, operations and history', async () => {
   await service.getPaymentAccount();
@@ -145,7 +170,9 @@ test('only https Stripe pages are opened for payment', async () => {
   await assert.rejects(flow.openPaymentPage('https://evil.example/pay'), /secure Stripe page/);
   assert.equal(opened.length, 1, 'Refused links are never opened');
   assert.equal(rules.isTrustedReceiptUrl('https://pay.stripe.com/receipts/x'), true);
-  assert.equal(rules.isTrustedReceiptUrl('https://example.com/receipt'), false);
+  assert.equal(rules.isTrustedReceiptUrl('https://play.google.com/store/account'), true);
+  assert.equal(rules.isTrustedReceiptUrl('https://reportaproblem.apple.com/x'), true);
+  for (const url of ['https://example.com/receipt', 'https://evilapple.com/x', 'https://sites.google.com/x']) assert.equal(rules.isTrustedReceiptUrl(url), false, url);
 });
 
 test('operation outcomes: polling until settled; refund-required success is explained', () => {
@@ -283,7 +310,128 @@ test('store contexts are kept per account until the backend confirms', async () 
   assert.equal(await flow.findStoreContext('1', 'price_list_year'), null);
   await flow.forgetStoreContext('c2');
   assert.equal((await flow.findStoreContext('1', 'provider_year')).contextId, 'c1');
-  assert.equal((await flow.findStoreContext('2', 'provider_year', 't1')).contextId, 'c3', 'Never another account');
+  assert.equal(await flow.findStoreContext('2', 'provider_year', 't1'), null, "Another account's purchase is never sent as this one's");
+  assert.equal((await flow.findStoreContext('2', 'provider_year', 'T3')).contextId, 'c3', 'Apple returns the token in upper case');
+});
+
+// Handoff 30: checkout retries and recovery.
+const purchases = load('services/storePurchases.ts');
+const product = { productId: 'provider_year', basePlanId: 'annual' };
+const isCheckout = call => call.url.endsWith('/store-checkout');
+const openCheckout = (minutes = 30) => (url, body) => (url.endsWith('/store-checkout')
+  ? { contextId: body.requestId, accountToken: `token-${body.requestId}`, productId: body.productId, basePlanId: 'annual', expiresAtUtc: new Date(Date.now() + minutes * 60000).toISOString() }
+  : { id: body.contextId, status: 'succeeded', refundRequired: false });
+const paid = google => ({ productId: google.skus[0], purchaseState: 'purchased', purchaseToken: 'proof', isAcknowledgedAndroid: false, obfuscatedAccountIdAndroid: google.obfuscatedAccountId });
+const cancelled = () => ({ code: 'user-cancelled', message: 'Closed' });
+const httpError = (status, data) => Object.assign(new stubs.axios.AxiosError('x', 'ERR'), { response: { status, data, headers: { 'content-type': 'application/problem+json' } } });
+
+test('a closed store sheet resumes the same attempt; an expired one starts afresh', async () => {
+  answer = openCheckout();
+  store.buy = cancelled;
+  await assert.rejects(purchases.buyStoreSubscription('1', product, false), error => error.cancelled);
+  store.buy = paid;
+  const { context } = await purchases.buyStoreSubscription('1', product, false);
+  assert.equal(calls.filter(isCheckout).length, 1, 'The open context is reused');
+  assert.equal(store.sheets[0], store.sheets[1]);
+  assert.equal(context.basePlanId, 'annual');
+  await assert.rejects(purchases.buyStoreSubscription('1', product, false), error => error.inProgress, 'Bought already: never opens a second sheet');
+  assert.equal(store.sheets.length, 2);
+  await flow.markStoreContext(context.contextId, 'settled');
+  store.buy = cancelled;
+  await assert.rejects(purchases.buyStoreSubscription('1', product, false), error => error.cancelled);
+  assert.equal(calls.filter(isCheckout).length, 2, 'A failed purchase may be retried with a new attempt');
+
+  const open = { userId: '1', platform: 'android', productId: 'provider_year', replacementAccepted: false };
+  assert.ok(await flow.findOpenStoreContext(open));
+  assert.equal(await flow.findOpenStoreContext({ ...open, userId: '2' }), null, 'Per account');
+  assert.equal(await flow.findOpenStoreContext({ ...open, replacementAccepted: true }), null, 'Only the same choices');
+  assert.equal(await flow.findOpenStoreContext(open, Date.now() + 31 * 60000), null, 'Expired');
+});
+
+test('a lost checkout answer is retried with the same request ID; a refusal ends the attempt', async () => {
+  store.buy = paid;
+  for (const lost of [Object.assign(new stubs.axios.AxiosError('x', 'ERR_NETWORK'), { request: {} }), httpError(503, {})]) {
+    answer = () => { throw lost; };
+    await assert.rejects(purchases.buyStoreSubscription('1', product, false));
+  }
+  answer = openCheckout();
+  await purchases.buyStoreSubscription('1', product, false);
+  assert.equal(new Set(calls.map(call => call.body.requestId)).size, 1);
+
+  calls.length = 0; secure.clear();
+  answer = () => { throw httpError(409, { detail: 'Another subscription purchase is already in progress' }); };
+  for (let i = 0; i < 2; i += 1) {
+    await assert.rejects(purchases.buyStoreSubscription('1', product, false), error => error.inProgress && /30 minutes/.test(error.message));
+  }
+  assert.equal(new Set(calls.map(call => call.body.requestId)).size, 2);
+});
+
+test('an old saved request ID that returns an expired context is replaced once', async () => {
+  store.buy = paid;
+  answer = () => { throw httpError(500, {}); };
+  await assert.rejects(purchases.buyStoreSubscription('1', product, false), /error 500/);
+  let first = true;
+  answer = (url, body) => { const minutes = first ? -5 : 30; first = false; return openCheckout(minutes)(url, body); };
+  await purchases.buyStoreSubscription('1', product, false);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].body.requestId, calls[1].body.requestId);
+  assert.notEqual(calls[1].body.requestId, calls[2].body.requestId);
+});
+
+test('recovery re-sends a paid purchase with its own context and never another account\'s', async () => {
+  answer = openCheckout();
+  store.buy = google => { const purchase = paid(google); store.owned = [purchase]; return purchase; };
+  const { context } = await purchases.buyStoreSubscription('1', product, false);
+  assert.deepEqual(plain(await purchases.recoverStorePurchases('2')), { confirmed: 0, open: null });
+
+  answer = (url, body) => ({ id: body.contextId, status: 'processing' });
+  calls.length = 0;
+  assert.equal((await purchases.recoverStorePurchases('1')).open.contextId, context.contextId, 'Followed until it settles');
+  assert.equal(calls[0].body.contextId, context.contextId);
+  answer = (url, body) => ({ id: body.contextId, status: 'review_required' });
+  assert.ok((await purchases.recoverStorePurchases('1')).open);
+  await flow.markStoreContext(context.contextId, 'settled');
+  assert.equal((await purchases.recoverStorePurchases('1')).open, null, 'A refusal is shown once');
+
+  store.owned[0].isAcknowledgedAndroid = true;
+  answer = openCheckout();
+  assert.equal((await purchases.recoverStorePurchases('1')).confirmed, 0, 'Acknowledged: nothing left to send');
+  assert.equal((await purchases.recoverStorePurchases('1', true)).confirmed, 1, 'Already owned: checks every owned plan');
+});
+
+test('store price and renewal period', async () => {
+  assert.deepEqual(plain(await purchases.loadStorePrices([product])), { provider_year: { price: 'A$50.00', period: 'year' } });
+  assert.equal(rules.billingPeriodText({ unit: 'month', value: 3 }), '3 months');
+  assert.equal(rules.billingPeriodText('P12M'), 'year');
+  assert.equal(rules.billingPeriodText('nonsense'), null);
+});
+
+test('subscription states (handoff 30): checking a renewal, ended, cancelled but still paid', () => {
+  const google = overrides => sub({ channel: 'google_play', ...overrides });
+  const sold = plan('price_list', { prices: [{ channel: 'google_play', productId: 'price_list_year', currency: 'AUD', isPublished: true }] });
+  const checking = google({ status: 'expired', autoRenews: true });
+  assert.equal(rules.planAction(sold, checking, 'google_play'), 'checking');
+  assert.match(rules.subscriptionSummary(checking.subscription), /Checking subscription status/);
+  assert.equal(rules.planAction(sold, google({ status: 'expired', autoRenews: false, canRenew: false }), 'google_play'), 'subscribe', 'canRenew is ignored');
+  const future = new Date(Date.now() + 86400000).toISOString();
+  assert.equal(rules.planAction(sold, google({ status: 'cancelled', autoRenews: false, paidUntilUtc: future }), 'google_play'), 'current');
+  assert.match(rules.subscriptionSummary(google({ status: 'cancelled', autoRenews: true, paidUntilUtc: future }).subscription), /won't renew/);
+  assert.equal(rules.planAction(sold, google({ status: 'cancelled', paidUntilUtc: '2020-01-01T00:00:00Z' }), 'google_play'), 'subscribe');
+});
+
+test('payment history names the plan and how it was paid', () => {
+  assert.deepEqual(plain(rules.transactionLabels({ purpose: 'subscription', channel: 'google', productId: 'provider_year' })), { title: 'Provider: subscription payment', channel: 'Google Play' });
+  assert.deepEqual(plain(rules.transactionLabels({ purpose: 'subscription', channel: 'apple' })), { title: 'Subscription payment', channel: 'App Store' });
+  assert.deepEqual(plain(rules.transactionLabels({ purpose: 'card_request' })), { title: 'Membership card', channel: 'Stripe' });
+  assert.equal(rules.formatMinor(5000, 'aud').replace(/\s/g, ' '), 'AUD 50.00');
+});
+
+test('account deletion page follows the backend and carries nothing about the member', () => {
+  const { accountDeletionUrl } = load('utility/accountDeletion.ts');
+  assert.equal(accountDeletionUrl('', 'https://dev-api-sp.auete.store'), 'https://dev-admin-sp.auete.store/delete-account');
+  assert.equal(accountDeletionUrl('', 'https://api.example.test'), null, 'Production never falls back to DEV');
+  assert.equal(accountDeletionUrl('https://www.example.test/delete-account', 'https://api.example.test'), 'https://www.example.test/delete-account');
+  assert.equal(accountDeletionUrl('https://www.example.test/delete-account?user=1', ''), null);
 });
 
 test('plans by member type: Price list for members, Provider for tradespeople; held plans stay visible', () => {

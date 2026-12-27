@@ -178,7 +178,11 @@ export interface PaymentTransaction {
   refundedMinor: number;
   isDisputed: boolean;
   currency: string;
-  /** Stripe receipt; opened in the browser. */
+  /** "stripe", "apple" or "google"; missing from older responses, which means Stripe. */
+  channel?: string | null;
+  /** The store product for a plan bought through Apple or Google, e.g. "provider_year". */
+  productId?: string | null;
+  /** A receipt page; usually missing for App Store and Google Play payments. */
   receiptUrl?: string | null;
   createdAtUtc: string;
 }

@@ -1,3 +1,4 @@
+import { DeleteAccountRow } from "@/components/account/DeleteAccountRow";
 import { OpenJobsNotice } from "@/components/inspection/OpenJobsNotice";
 import { ThemedText } from "@/components/ThemedText";
 import { Avatar } from "@/components/ui/Avatar";
@@ -207,11 +208,12 @@ export default function MenuScreen() {
           onPress={() => router.push("/(dashboard)/(menu)/report-problem")} />
       </ListSection>
 
-      <ListSection>
+      <ListSection title="Account">
         <ListRow icon="log-out-outline" title="Log out" destructive onPress={() => setConfirmLogout(true)} />
         {canDeactivateOwnAccount(user) ? (
           <ListRow icon="person-remove-outline" title="Deactivate account" destructive onPress={() => setConfirmDeactivate(true)} />
         ) : null}
+        <DeleteAccountRow />
       </ListSection>
 
       <ThemedText type="footnote" tone="muted" style={styles.version}>
@@ -235,7 +237,7 @@ export default function MenuScreen() {
         icon="person-remove-outline"
         tone="danger"
         title="Deactivate your account?"
-        message="You'll be signed out on every device and can't sign in again. Your business history is kept, not deleted. Only an administrator can reactivate your account."
+        message="You'll be signed out on every device and can't sign in again. Your data is kept, not deleted; to have it deleted, use Delete account and data instead. Only an administrator can reactivate your account."
         confirmLabel="Deactivate"
         customContent={
           <>

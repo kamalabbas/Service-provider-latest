@@ -1,4 +1,5 @@
-import type { PaymentAccount, PaymentOperation, PaymentPlan, PaymentSubscription } from "@/interfaces/payment.interface";
+import type { PaymentAccount, PaymentOperation, PaymentPlan, PaymentSubscription, PaymentTransaction } from "@/interfaces/payment.interface";
+import type { AppError } from "@/services/apiError";
 
 /** Integer cents to "AUD 5.00" (guide 28: show the currency code, Australian format on every phone); zero and refunds display too. */
 export function formatMinor(amountMinor: number | null | undefined, currency = "AUD", locale = "en-AU"): string {
@@ -20,16 +21,20 @@ export function isTrustedPaymentUrl(value: string | null | undefined): value is 
   }
 }
 
-/** Receipts are Stripe-hosted too (any https *.stripe.com page). */
+const RECEIPT_HOSTS = ["pay.google.com", "payments.google.com", "play.google.com"];
+
+/** Receipts are pages of whoever took the payment: Stripe, Apple or Google Play. */
 export function isTrustedReceiptUrl(value: string | null | undefined): value is string {
   if (!value) return false;
   try {
     const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password && url.hostname.toLowerCase().endsWith(".stripe.com");
+    return url.protocol === "https:" && !url.username && !url.password && isReceiptHost(url.hostname.toLowerCase());
   } catch {
     return false;
   }
 }
+
+const isReceiptHost = (host: string) => host.endsWith(".stripe.com") || host.endsWith(".apple.com") || RECEIPT_HOSTS.includes(host);
 
 /** Where Stripe's return page sends the customer: back into the app, which closes the browser. */
 export const PAYMENT_RETURN_PATH = "payment-return";
@@ -63,7 +68,7 @@ export function parsePaymentReturn(url: string | null | undefined): PaymentRetur
   };
 }
 
-export const SETTLED_STATUSES =["succeeded", "failed", "review_required"];
+export const SETTLED_STATUSES = ["succeeded", "failed", "review_required"];
 
 /** queued/processing/requires_action keep polling; the rest are final. */
 export const isOperationSettled = (operation: Pick<PaymentOperation, "status"> | null | undefined) =>
@@ -109,7 +114,7 @@ export function operationView(operation: Pick<PaymentOperation, "status" | "refu
         ? { title: "Payment refunded", text: "Your payment went through, but we couldn't complete the request, so the full amount is being refunded automatically.", tone: "warning" }
         : { title: "All done", text: "Your payment was confirmed.", tone: "success" };
     case "review_required":
-      return { title: "Under review", text: "Our team needs to check this payment. You don't need to pay again; we'll update you.", tone: "warning" };
+      return { title: "Under review", text: `Our team needs to check this payment. You don't need to pay again; we'll update you. If you contact support, give them the reference below${operation.errorCode ? ` and the code ${operation.errorCode}` : ""}.`, tone: "warning" };
     default:
       return { title: "Payment didn't go through", text: operation.errorCode ? `Nothing was charged for this attempt (${operation.errorCode}).` : "Nothing was charged for this attempt. You can try again.", tone: "danger" };
   }
@@ -158,6 +163,16 @@ export function storePurchaseErrorMessage(error: { code?: string }): string {
   }
 }
 
+/** Why a store purchase couldn't be opened. Nothing has been charged at this point. */
+export function storeCheckoutErrorMessage(error: Pick<AppError, "kind" | "message" | "code" | "status" | "traceId">): string {
+  if (error.kind === "timeout" || error.kind === "network") return "We couldn't reach our server, so the store wasn't opened. Please try again: it continues the same purchase, so you won't be charged twice.";
+  const text = error.code === "PLAN_NOT_ELIGIBLE" ? "This plan isn't available for your account type."
+    : error.code === "PAYMENTS_UNAVAILABLE" ? "Payments are unavailable right now. Please try again later."
+    : error.message;
+  const details = [error.status ? `error ${error.status}` : null, error.traceId ? `reference ${error.traceId}` : null].filter(Boolean).join(", ");
+  return details ? `${text} (${details})` : text;
+}
+
 /** The store product to buy for a plan on a store channel, or null. */
 export function planProductId(plan: Pick<PaymentPlan, "prices">, channel: string): string | null {
   return channel === "stripe" ? null : planPrice(plan, channel)?.productId ?? null;
@@ -171,22 +186,32 @@ const PLAN_NAMES: Record<string, string> = { price_list: "Price list", provider:
  * - subscribe: no current plan; buy one.
  * - replace: the member type changed and the backend allows buying the other plan now; it
  *   starts a new paid year and the time left on the old plan is lost.
+ * - checking: Google Play is being asked whether the plan renewed; don't buy meanwhile.
  * - current / unavailable: nothing to buy. Renewal happens by itself, so there is no renew step.
  */
-export type PlanAction = "subscribe" | "replace" | "current" | "unavailable";
+export type PlanAction = "subscribe" | "replace" | "current" | "checking" | "unavailable";
 
 export function planAction(plan: PaymentPlan, account: Pick<PaymentAccount, "subscription"> | null | undefined, channel = "stripe"): PlanAction {
   const current = activeSubscription(account?.subscription);
   if (current?.planCode === plan.code) return "current";
+  if (isCheckingRenewal(account?.subscription)) return "checking";
   if (!plan.isAvailable || !plan.isEligible || !planPrice(plan, channel)) return "unavailable";
   if (channel !== "stripe" && !planProductId(plan, channel)) return "unavailable";
   if (!current) return "subscribe";
   return current.canReplace ? "replace" : "unavailable";
 }
 
-/** A term that grants (or held, while suspended) benefits now. */
-export function activeSubscription(subscription: PaymentSubscription | null | undefined) {
+/**
+ * Handoff 30: a Google Play plan that reached its end date but still renews by itself. The renewal
+ * probably just hasn't reached our server yet, which is checking with Google Play.
+ */
+export const isCheckingRenewal = (subscription: PaymentSubscription | null | undefined) =>
+  !!subscription && subscription.channel === "google_play" && subscription.status === "expired" && subscription.autoRenews === true;
+
+/** A term that grants (or held, while suspended) benefits now; a cancelled one lasts until its paid end. */
+export function activeSubscription(subscription: PaymentSubscription | null | undefined, now = Date.now()) {
   if (!subscription) return null;
+  if (["cancelled", "canceled"].includes(subscription.status)) return Date.parse(subscription.paidUntilUtc ?? "") > now ? subscription : null;
   return ["active", "suspended", "past_due"].includes(subscription.status) ? subscription : null;
 }
 
@@ -196,8 +221,8 @@ export const SUBSCRIPTION_STATUS_LABELS: Record<string, string> = {
   past_due: "Suspended",
   expired: "Expired",
   refunded: "Refunded",
-  cancelled: "Ended",
-  canceled: "Ended",
+  cancelled: "Cancelled",
+  canceled: "Cancelled",
 };
 
 export const REFUND_STATUS_LABELS: Record<string, string> = {
@@ -225,13 +250,41 @@ export function subscriptionSummary(subscription: PaymentSubscription, plans: re
   if (subscription.status === "suspended" || subscription.status === "past_due") {
     return "Your benefits are paused while a payment issue is sorted out. Check your payment method in the store, or contact support.";
   }
+  if (isCheckingRenewal(subscription)) return "Checking subscription status… Google Play is confirming your renewal. Please don't subscribe again yet.";
   if (!activeSubscription(subscription)) return "Your plan has ended. Subscribe again to get your benefits back.";
   const store = CHANNEL_NAMES[subscription.channel] ?? "the store";
-  const parts = [subscription.autoRenews
+  const renews = subscription.autoRenews && !["cancelled", "canceled"].includes(subscription.status);
+  const parts = [renews
     ? `Renews automatically${until ? ` on ${until}` : ""}. You can cancel any time in ${subscription.channel === "stripe" ? "Billing" : store}.`
     : `Paid until ${until ?? "the end of your term"}. It won't renew.`];
   if (subscription.upcomingPlanCode) parts.push(`${name(subscription.upcomingPlanCode)} starts when this one ends.`);
   return parts.join(" ");
+}
+
+/** Payment history names channels "apple"/"google", unlike the subscription's "app_store"/"google_play". */
+const TRANSACTION_CHANNELS: Record<string, string> = { apple: "App Store", google: "Google Play", stripe: "Stripe" };
+const PRODUCT_NAMES: Record<string, string> = { provider_year: "Provider", price_list_year: "Price list" };
+const PURPOSE_LABELS: Record<string, string> = {
+  subscription: "Subscription payment",
+  inspection_confirmation: "Inspection booking fee",
+  card_request: "Membership card",
+};
+
+/** What a payment was for and how it was paid. First purchases and renewals are both "subscription". */
+export function transactionLabels(item: Pick<PaymentTransaction, "purpose" | "channel" | "productId">): { title: string; channel: string } {
+  const label = PURPOSE_LABELS[item.purpose] ?? item.purpose;
+  const product = item.purpose === "subscription" && item.productId ? PRODUCT_NAMES[item.productId] : undefined;
+  const channel = item.channel || "stripe";
+  return { title: product ? `${product}: ${label.toLowerCase()}` : label, channel: TRANSACTION_CHANNELS[channel] ?? channel };
+}
+
+/** A store's billing period as "year" or "3 months", from its unit and count or an ISO period ("P1Y"). */
+export function billingPeriodText(period: { unit: string; value: number } | string | null | undefined): string | null {
+  const iso = typeof period === "string" ? /^P(\d+)([DWMY])$/.exec(period) : null;
+  const parts = iso ? { unit: { D: "day", W: "week", M: "month", Y: "year" }[iso[2]]!, value: Number(iso[1]) } : typeof period === "string" ? null : period;
+  if (!parts || !["day", "week", "month", "year"].includes(parts.unit) || !(parts.value > 0)) return null;
+  if (parts.unit === "month" && parts.value === 12) return "year";
+  return parts.value === 1 ? parts.unit : `${parts.value} ${parts.unit}s`;
 }
 
 const RENEWAL_NOTICE_DAYS = 30;

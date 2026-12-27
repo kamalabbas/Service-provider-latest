@@ -175,10 +175,20 @@ test("registered Android prebuild validation accepts a matching client", async t
   assert.equal(result.android.package, base.android.package + ".dev");
   assert.equal(config.android.config.googleMaps.apiKey, "maps-test-key");
   assert.equal(config.extra.androidMapsEnabled, true);
-  assert.deepEqual(configurationWarnings(config, { EXPO_PUBLIC_BASE_URL: api, EXPO_PUBLIC_SIGNALR_URL: hub }, directory), []);
+  assert.deepEqual(configurationWarnings(config, { EXPO_PUBLIC_BASE_URL: api, EXPO_PUBLIC_SIGNALR_URL: hub, EXPO_PUBLIC_ACCOUNT_DELETION_URL: deletion }, directory), []);
+  assert.match(configurationWarnings(config, { EXPO_PUBLIC_BASE_URL: api, EXPO_PUBLIC_SIGNALR_URL: hub }, directory).join("\n"), /ACCOUNT_DELETION_URL is unset/);
+  assert.deepEqual(configurationWarnings(config, { EXPO_PUBLIC_BASE_URL: "https://dev-api-sp.auete.store", EXPO_PUBLIC_SIGNALR_URL: hub }, directory), [], "The DEV page is built in");
 });
 
 const hub = "https://signalr.example.test/hubs/notifications";
+const deletion = "https://www.example.test/delete-account";
+
+test("the account deletion page must be a plain HTTPS page", t => {
+  assert.doesNotThrow(() => dynamic({ EXPO_PUBLIC_ACCOUNT_DELETION_URL: deletion }, fixture(t)));
+  for (const value of ["http://www.example.test/delete-account", "https://www.example.test", `${deletion}?email=private`, `${deletion}#private`]) {
+    assert.throws(() => dynamic({ EXPO_PUBLIC_ACCOUNT_DELETION_URL: value }, fixture(t)), /EXPO_PUBLIC_ACCOUNT_DELETION_URL must be/);
+  }
+});
 
 for (const value of [" ", "https://signalr.example.test", "https://signalr.example.test/", "http://signalr.example.test/hubs/notifications", "wss://signalr.example.test/hubs/notifications", "https://user:private@signalr.example.test/hubs/notifications", "https://signalr.example.test/hubs/notifications?access_token=private", "https://signalr.example.test/hubs/notifications#private"]) {
   test(`invalid hub URL case ${JSON.stringify(value.split("private")[0])} produces a safe configuration error`, t => {

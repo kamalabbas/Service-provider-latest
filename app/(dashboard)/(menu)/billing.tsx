@@ -11,17 +11,18 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Radius, Spacing } from "@/constants/Theme";
 import { useBusinessAccess } from "@/hooks/useBusiness";
 import { usePaymentAccount, usePaymentFlow, usePaymentPlans, useSavedCardActions, useSavedCards, useStorePrices, useStorePurchaseRecovery } from "@/hooks/usePayments";
+import { useRefreshOnReturn } from "@/hooks/useRefreshOnReturn";
 import { useSearchVisibility } from "@/hooks/useSearchVisibility";
 import { useThemeColor } from "@/hooks/useThemeColor";
 import type { PaymentOperation, PaymentPlan, PlanCode, SavedCard } from "@/interfaces/payment.interface";
-import { listPendingOperations, type PendingOperation } from "@/services/paymentFlow";
+import { listPendingOperations, markStoreContext, type PendingOperation } from "@/services/paymentFlow";
 import { cancelSubscriptionRenewal, setupSavedCard, startSubscriptionCheckout } from "@/services/paymentService";
 import { buyStoreSubscription, finishStorePurchase, openStoreSubscriptions, sendStorePurchase, STORE_PURCHASE_KIND, StorePurchaseError } from "@/services/storePurchases";
 import { useAuthStore } from "@/stores/authStore";
 import { useToastStore } from "@/stores/toastStore";
 import { canDeletePayments, canManagePayments, canViewPayments } from "@/utility/access";
 import {
-  CHANNEL_NAMES, formatMinor, planAction, planPrice, planProductId, planSaleChannel, plansForMember, renewalReminder, storePlansMissing,
+  CHANNEL_NAMES, formatMinor, isCheckingRenewal, planAction, planPrice, planProductId, planSaleChannel, plansForMember, renewalReminder, storePlansMissing,
   STORE_RETRY_MESSAGE, storePurchaseErrorMessage, SUBSCRIPTION_STATUS_LABELS, subscriptionSummary, type PlanAction,
 } from "@/utility/paymentRules";
 import { UUID_PATTERN } from "@/utility/uuid";
@@ -34,14 +35,15 @@ const ACTION_TITLES: Record<PlanAction, string> = {
   subscribe: "Subscribe",
   replace: "Switch to this plan",
   current: "Your plan",
+  checking: "Checking subscription status…",
   unavailable: "Not available",
 };
 
 /** Guide 21: the price and renewal terms shown before consent. */
-const actionNote = (action: PlanAction, store: string) => {
+const actionNote = (action: PlanAction, store: string, period: string) => {
   const cancel = store === "stripe" ? "in Billing" : `in ${CHANNEL_NAMES[store] ?? "the store"}`;
-  if (action === "replace") return `This starts a new paid year on this plan straight away. Your current plan stops and the time left on it is lost. It renews every year until you cancel ${cancel}.`;
-  return `Billed once a year. It renews automatically every year until you cancel ${cancel}; cancelling keeps your benefits until the paid year ends.`;
+  if (action === "replace") return `This plan starts straight away with a new paid period. Your current plan stops and the time left on it is lost. It renews every ${period} until you cancel ${cancel}.`;
+  return `Billed every ${period}. It renews automatically until you cancel ${cancel}; cancelling keeps your benefits until the paid period ends.`;
 };
 
 /** On the Provider plan, but something else still keeps the trader out of search. */
@@ -50,6 +52,9 @@ const NOT_VISIBLE_YET = {
   service: "Your plan is active, but customers can't find you yet. Add a service.",
   occupation: "Your plan is active, but your services are hidden because their occupation isn't on your profile.",
 } as const;
+
+/** While Google Play confirms a renewal, how often the account is read again. */
+const RENEWAL_CHECK_MS = 15_000;
 
 const BUYABLE: readonly PlanAction[] = ["subscribe", "replace"];
 
@@ -77,10 +82,12 @@ export default function BillingScreen() {
   const [storeNote, setStoreNote] = useState<string | null>(null);
   const [stoppingRenewal, setStoppingRenewal] = useState(false);
   const storePurchase = useRef<Purchase | null>(null);
+  /** Set at once on the first tap, before the button has re-rendered as disabled. */
+  const buying = useRef(false);
   const muted = useThemeColor({}, "muted");
   const tint = useThemeColor({}, "tint");
 
-  const refresh = () => { account.refetch(); plans.refetch(); cards.refetch(); };
+  const refresh = () => Promise.all([account.refetch(), plans.refetch(), cards.refetch()]);
   const channel = planSaleChannel(Platform.OS);
   const storeName = CHANNEL_NAMES[channel] ?? channel;
   const inStore = channel !== "stripe";
@@ -102,7 +109,11 @@ export default function BillingScreen() {
     serverErrorMessage: storePurchaseErrorMessage,
     uncertainMessage: STORE_RETRY_MESSAGE,
     onSettled: (op) => {
-      if (op.status !== "succeeded") return;
+      if (op.status !== "succeeded") {
+        // Checked and shown once; a new purchase may start with a fresh attempt.
+        void markStoreContext(op.id, "settled");
+        return;
+      }
       void finishStorePurchase(storePurchase.current, op.id);
       storePurchase.current = null;
       showToast("Your plan is updated.", "success");
@@ -126,12 +137,30 @@ export default function BillingScreen() {
     if (params.operationId && UUID_PATTERN.test(params.operationId)) resume(params.operationId);
   }, [params.operationId, resume]);
 
-  useFocusEffect(useCallback(() => {
-    refresh();
-    void recoverStore();
+  /** Re-sends a paid but unconfirmed store purchase and follows it here. True when there was one. */
+  const resumeStorePurchase = async (owned = false) => {
+    const { confirmed, open } = await recoverStore(owned);
+    if (open) {
+      storePurchase.current = open.purchase;
+      storeFlow.resume(open.contextId);
+    }
+    return confirmed > 0 || !!open;
+  };
+
+  // Also after the store's own screens (manage, cancel) return to the app.
+  useRefreshOnReturn(() => {
+    void refresh();
+    if (!buying.current) void resumeStorePurchase();
     if (user?.id) void listPendingOperations(user.id).then(setPending);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id]));
+  });
+
+  const checkingRenewal = isCheckingRenewal(account.data?.subscription);
+  const { refetch: refetchAccount, isError: accountFailed } = account;
+  useFocusEffect(useCallback(() => {
+    if (!checkingRenewal || accountFailed) return;
+    const timer = setInterval(() => void refetchAccount(), RENEWAL_CHECK_MS);
+    return () => clearInterval(timer);
+  }, [accountFailed, checkingRenewal, refetchAccount]));
 
   if (!canViewPayments(user)) {
     return <Screen hasHeader><Notice tone="warning" message="You don't have permission to view billing." /></Screen>;
@@ -148,13 +177,16 @@ export default function BillingScreen() {
   const priceText = (plan: PaymentPlan) => {
     const price = planPrice(plan, channel);
     const productId = planProductId(plan, channel);
-    if (productId) return storePrices.data?.[productId] ?? null;
+    if (productId) return storePrices.data?.[productId]?.price ?? null;
     return price?.amountMinor != null ? formatMinor(price.amountMinor, price.currency) : null;
   };
 
+  const periodText = (plan: PaymentPlan) => storePrices.data?.[planProductId(plan, channel) ?? ""]?.period ?? "year";
+
   const buyInStore = async (plan: PaymentPlan, replacementAccepted: boolean) => {
     const productId = planProductId(plan, channel);
-    if (!productId || !user?.id) return;
+    if (!productId || !user?.id || buying.current) return;
+    buying.current = true;
     setStoreBuying(true);
     setStoreNote(null);
     try {
@@ -166,14 +198,21 @@ export default function BillingScreen() {
       storePurchase.current = purchase;
       await storeFlow.start(context.contextId, () => sendStorePurchase(purchase, context.contextId));
     } catch (error) {
-      if (error instanceof StorePurchaseError && error.alreadyOwned) {
-        // Paid earlier but never confirmed: send it now instead of charging again.
-        setStoreNote("You've already paid for this. We're confirming it now.");
-        if (await recoverStore()) setStoreNote(null);
-      } else if (!(error instanceof StorePurchaseError && error.cancelled)) {
-        setStoreNote(error instanceof Error ? error.message : "The store couldn't complete the purchase.");
+      const store = error instanceof StorePurchaseError ? error : null;
+      if (store?.alreadyOwned || store?.inProgress) {
+        // Perhaps paid earlier but never confirmed: send that purchase instead of charging again.
+        if (!await resumeStorePurchase(true)) {
+          setStoreNote(store.alreadyOwned
+            ? `Your ${storeName} account already has this plan, but it isn't linked to this AUETE account. Check which account ${storeName} is using on this phone, or contact support. (${store.code})`
+            : store.message);
+        }
+        void refresh();
+      } else if (!store?.cancelled) {
+        const message = error instanceof Error ? error.message : "The store couldn't complete the purchase.";
+        setStoreNote(store?.code ? `${message} (${store.code})` : message);
       }
     } finally {
+      buying.current = false;
       setStoreBuying(false);
     }
   };
@@ -219,7 +258,7 @@ export default function BillingScreen() {
     : undefined;
 
   return (
-    <Screen hasHeader title="Billing" subtitle={inStore
+    <Screen hasHeader title="Billing" onRefresh={() => Promise.all([refresh(), buying.current ? null : resumeStorePurchase()])} subtitle={inStore
       ? `Yearly plans are paid through ${storeName}. Saved cards are for membership cards and inspections.`
       : "Annual plans, saved cards and payment history. Card details are entered only on Stripe's secure page."}>
       {activeFlow ? (
@@ -228,8 +267,8 @@ export default function BillingScreen() {
           loading={activeFlow.submitting}
           returned={activeFlow.returned}
           onReopen={activeFlow.reopen}
-          onDone={() => { activeFlow.reset(); refresh(); }}
-          onRefresh={refresh}
+          onDone={() => { activeFlow.reset(); void refresh(); }}
+          onRefresh={() => void refresh()}
           successAction={createdLink(activeFlow.operation)}
           source={activeFlow === storeFlow ? "store"
             : inStore && (activeFlow === subscriptionFlow || (activeFlow === returnFlow && !!activeFlow.operation?.planCode)) ? "retired" : "stripe"}
@@ -259,7 +298,7 @@ export default function BillingScreen() {
 
       {data?.subscription ? (
         <View style={[styles.subscription, { backgroundColor: muted }]}>
-          <StatusBadge label={SUBSCRIPTION_STATUS_LABELS[data.subscription.status] ?? data.subscription.status}
+          <StatusBadge label={checkingRenewal ? "Checking" : SUBSCRIPTION_STATUS_LABELS[data.subscription.status] ?? data.subscription.status}
             tone={data.subscription.status === "active" ? "success" : data.subscription.status === "suspended" || data.subscription.status === "past_due" ? "danger" : "neutral"} />
           <ThemedText type="headline">{allPlans.find((plan) => plan.code === data.subscription!.planCode)?.name ?? data.subscription.planCode}</ThemedText>
           <ThemedText type="callout" tone="muted">{subscriptionSummary(data.subscription, allPlans)}</ThemedText>
@@ -285,7 +324,7 @@ export default function BillingScreen() {
           <View key={plan.code} style={[styles.plan, { borderColor: action === "current" ? tint : muted }]}>
             <View style={styles.planTop}>
               <ThemedText type="headline" style={styles.flex}>{plan.name}</ThemedText>
-              {price ? <ThemedText type="headline" tone="tint">{`${price}/year`}</ThemedText> : null}
+              {price ? <ThemedText type="headline" tone="tint">{`${price}/${periodText(plan)}`}</ThemedText> : null}
             </View>
             <ThemedText type="callout" tone="muted">{plan.description}</ThemedText>
             {!plan.isEligible ? <ThemedText type="footnote" tone="muted">Not available for your member type.</ThemedText> : null}
@@ -323,14 +362,14 @@ export default function BillingScreen() {
         visible={choice !== null}
         icon="card-outline"
         title={choice ? `${ACTION_TITLES[choice.action]}: ${choice.plan.name}` : ""}
-        message={choice ? actionNote(choice.action, channel) : undefined}
+        message={choice ? actionNote(choice.action, channel, periodText(choice.plan)) : undefined}
         confirmLabel={inStore ? `Continue to ${storeName}` : "Continue to payment"}
         confirmDisabled={!consent}
         onConfirm={buy}
         onCancel={() => setChoice(null)}
         customContent={chosenPrice && choice ? (
           <ConsentCheck checked={consent} onChange={setConsent}
-            label={`I agree to pay ${priceText(choice.plan) ?? "the price shown"} a year for ${choice.plan.name}${inStore ? `, charged by ${storeName}` : ""}, renewing every year until I cancel.${choice.action === "replace" ? " I understand the time left on my current plan is lost." : ""}`} />
+            label={`I agree to pay ${priceText(choice.plan) ?? "the price shown"} every ${periodText(choice.plan)} for ${choice.plan.name}${inStore ? `, charged by ${storeName}` : ""}, renewing automatically until I cancel.${choice.action === "replace" ? " I understand the time left on my current plan is lost." : ""}`} />
         ) : null}
       />
 

@@ -41,6 +41,7 @@ Status: ✅ done · 🔜 next · ⬜ not started · ⏸ blocked on a decision
 | 8 Payments | 27 Mobile Checkout return, provider reviews, already-saved cards (V045, `docs/2026-12-01-brd/`) | ✅ | 07, 21, 23 | new: `GET /api/services/{id}/reviews`, `/app-return` → `service-provider://payment-return`; changed: `X-Client-App: mobile`, operation `resultCode` | `services.view` (reviews); payment permissions unchanged |
 | 8 Payments | 28 Price drafts and the yearly price lock; recheck of 27 (V044/V045, `docs/2026-12-08-brd/`) | ✅ | 14, 22, 27 | new: `GET /api/provider-prices/drafts`, `POST /api/provider-prices/drafts/{id}/confirm`; changed: `POST /api/provider-prices` saves a draft, no member `PUT`, withdraw any latest price, restore at the original amount; money shown as `AUD` | `prices.view`, `prices.manage` (drafts, confirm, restore), `prices.delete` (withdraw) |
 | 7 Administration | 19 Admin screens (admin routes of 03–17, 21, 22) | ⏸ | everything above | ~122 admin | SuperAdmin / delegated roles |
+| 8 Payments | 30 Account deletion and billing handoff (V048/V049, `docs/brd new fixes/`) | ✅ | 21, 23 | none new; changed: transactions add `channel` and `productId` | Deletion entry: every signed-in member, setup included. Production needs `EXPO_PUBLIC_ACCOUNT_DELETION_URL` |
 
 Phase 1 order: **02 → 06 → 03 → 04**. Guide 04's form needs region/occupation
 choices (06) and the member type (03). Guide 04 replaces the `(setup)` placeholder

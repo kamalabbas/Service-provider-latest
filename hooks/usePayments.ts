@@ -13,7 +13,7 @@ import {
   removeSavedCard,
   setDefaultSavedCard,
 } from "@/services/paymentService";
-import { loadStorePrices, recoverStorePurchases, storeAvailable, type StoreProduct } from "@/services/storePurchases";
+import { loadStorePrices, recoverStorePurchases, storeAvailable, type StoreProduct, type StoreRecovery } from "@/services/storePurchases";
 import { useAuthStore } from "@/stores/authStore";
 import { canManagePayments, canViewPayments } from "@/utility/access";
 import { isOperationSettled } from "@/utility/paymentRules";
@@ -80,7 +80,7 @@ function usePaymentHistory<T>(kind: "transactions" | "confirmations" | "refunds"
   });
 }
 
-/** Charges and refunds with Stripe receipt links. */
+/** Card, App Store and Google Play payments, renewals included; receipt links where there are any. */
 export const usePaymentTransactions = () => usePaymentHistory("transactions", listPaymentTransactions);
 /** Free and paid inspection confirmations (funding units). */
 export const usePaymentConfirmations = () => usePaymentHistory("confirmations", listPaymentConfirmations);
@@ -145,11 +145,11 @@ export function useStorePurchaseRecovery(trigger?: unknown) {
   const user = useAuthStore((state) => state.user);
   const accountId = user?.id ?? null;
   const allowed = canManagePayments(user);
-  const recover = useCallback(async () => {
-    if (!accountId || !allowed) return 0;
-    const confirmed = await recoverStorePurchases(accountId);
-    if (confirmed) void queryClient.invalidateQueries({ queryKey: paymentKeys.all(accountId) });
-    return confirmed;
+  const recover = useCallback(async (owned = false): Promise<StoreRecovery> => {
+    if (!accountId || !allowed) return { confirmed: 0, open: null };
+    const result = await recoverStorePurchases(accountId, owned);
+    if (result.confirmed) void queryClient.invalidateQueries({ queryKey: paymentKeys.all(accountId) });
+    return result;
   }, [accountId, allowed, queryClient]);
   useEffect(() => { void recover(); }, [recover, trigger]);
   return recover;
