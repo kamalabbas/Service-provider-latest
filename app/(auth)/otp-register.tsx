@@ -38,7 +38,7 @@ export default function OtpRegisterScreen() {
   // Without the original email there is nothing to verify; return to sign-in.
   function EmailCheck(email: string) {
     if (!email) {
-      showToast("Something went wrong. Please login again.", "error");
+      showToast("Something went wrong. Please sign in again.", "error");
       setTimeout(() => {
         router.replace("/(auth)");
       }, 2000);

@@ -16,7 +16,9 @@ export function CardFace({ card, now: nowProp }: { card: Card; now?: number }) {
   // Validity is judged at mount time unless a time is given (render stays pure).
   const [mountedAt] = useState(() => Date.now());
   const now = nowProp ?? mountedAt;
-  const primary = useThemeColor({}, "primary");
+  // Green only while the card is good or on its way; grey once it has ended.
+  const ended = !!card.invalidatedAtUtc || Date.parse(card.expiresAtUtc) <= now;
+  const primary = useThemeColor({}, ended ? "inactive" : "primary");
   const onPrimary = useThemeColor({}, "buttonText");
   const usable = isCardUsable(card, now);
   const text = { color: onPrimary };
@@ -26,7 +28,7 @@ export function CardFace({ card, now: nowProp }: { card: Card; now?: number }) {
     <View
       style={[styles.card, Shadow.card, { backgroundColor: primary }]}
       accessible
-      accessibilityLabel={`Membership card ${card.cardNumber} for ${card.subjectName}. ${cardValidityText(card, now)}. Expires ${date(card.expiresAtUtc)}.`}
+      accessibilityLabel={`ID card ${card.cardNumber} for ${card.subjectName}. ${cardValidityText(card, now)}. Expires ${date(card.expiresAtUtc)}.`}
     >
       <View style={styles.top}>
         <BrandMark size={36} />

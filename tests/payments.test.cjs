@@ -466,10 +466,24 @@ test('subscription states (handoff 30): checking a renewal, ended, cancelled but
   assert.equal(rules.planAction(sold, google({ status: 'cancelled', paidUntilUtc: '2020-01-01T00:00:00Z' }), 'google_play'), 'subscribe');
 });
 
+test('plan status line for Account and Home', () => {
+  const future = new Date(Date.now() + 40 * 86400000).toISOString();
+  const day = new Date(future).toLocaleDateString();
+  const line = overrides => rules.planStatusText(sub({ planCode: 'provider', status: 'active', autoRenews: true, paidUntilUtc: future, ...overrides }));
+  assert.equal(rules.planStatusText(null), null, 'Not loaded: never claims there is no plan');
+  assert.equal(rules.planStatusText({ subscription: null }), 'No plan yet');
+  assert.equal(line({}), `Provider plan: renews on ${day}`);
+  assert.equal(line({ autoRenews: false }), `Provider plan: ends on ${day}`);
+  assert.equal(line({ status: 'cancelled' }), `Provider plan: ends on ${day}`);
+  assert.equal(line({ status: 'suspended' }), 'Provider plan: paused, payment problem');
+  assert.equal(line({ status: 'expired', autoRenews: false }), 'Your plan has ended');
+  assert.equal(line({ status: 'expired', channel: 'google_play' }), 'Checking your renewal…');
+});
+
 test('payment history names the plan and how it was paid', () => {
   assert.deepEqual(plain(rules.transactionLabels({ purpose: 'subscription', channel: 'google', productId: 'provider_year' })), { title: 'Provider: subscription payment', channel: 'Google Play' });
   assert.deepEqual(plain(rules.transactionLabels({ purpose: 'subscription', channel: 'apple' })), { title: 'Subscription payment', channel: 'App Store' });
-  assert.deepEqual(plain(rules.transactionLabels({ purpose: 'card_request' })), { title: 'Membership card', channel: 'Stripe' });
+  assert.deepEqual(plain(rules.transactionLabels({ purpose: 'card_request' })), { title: 'ID card', channel: 'Stripe' });
   assert.equal(rules.formatMinor(5000, 'aud').replace(/\s/g, ' '), 'AUD 50.00');
 });
 

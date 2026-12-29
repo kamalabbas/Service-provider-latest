@@ -228,7 +228,7 @@ export function CompletePanel({ inspectionId, mutation }: { inspectionId: number
 export function RatingPanel({ mutation }: { mutation: Mutation<RateInspectionRequest> }) {
   const [score, setScore] = useState(0);
   const [note, setNote] = useState("");
-  const star = useThemeColor({}, "warning");
+  const star = useThemeColor({}, "star");
   const muted = useThemeColor({}, "textMuted");
   return (
     <Panel title="Rate this inspection">

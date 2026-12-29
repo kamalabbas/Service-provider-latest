@@ -52,7 +52,7 @@ export default function PriceGuideScreen({ itemPath }: { itemPath: "/(dashboard)
   if (account.isLoading) return <Screen hasHeader><Loader visible overlay={false} message="Loading…" /></Screen>;
   if (!hasAccess) {
     return (
-      <Screen hasHeader title="Price guide" subtitle="Typical prices for common jobs, based on what providers charge.">
+      <Screen hasHeader subtitle="Typical prices for common jobs, based on what providers charge.">
         <Notice message={userTypeCode === "tradeperson" ? "The price guide is included with the Provider plan." : "The price guide is included with the Price list plan."} style={styles.spaced} />
         <PrimaryButton title="See plans" leftIcon="pricetags-outline" onPress={() => router.push("/(dashboard)/(menu)/billing", { withAnchor: true })} />
       </Screen>
@@ -62,7 +62,7 @@ export default function PriceGuideScreen({ itemPath }: { itemPath: "/(dashboard)
   const list = items.data ?? [];
 
   return (
-    <Screen hasHeader title="Price guide" subtitle="Typical prices for common jobs. A guide only, not a quote; tax isn't specified.">
+    <Screen hasHeader subtitle="Typical prices for common jobs. A guide only, not a quote; tax isn't specified.">
       <YearlyPricesNote style={styles.spaced} />
       <FormInput
         placeholder="Search items"

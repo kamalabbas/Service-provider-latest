@@ -7,6 +7,7 @@ import { Screen } from "@/components/ui/Screen";
 import { Spacing } from "@/constants/Theme";
 import { useBusinessAccess } from "@/hooks/useBusiness";
 import { useArchiveMyEmployee, useMyEmployee } from "@/hooks/useEmployees";
+import { callPhone, sendEmail } from "@/services/contactLinks";
 import { useToastStore } from "@/stores/toastStore";
 import { canArchiveEmployees, canManageEmployees } from "@/utility/access";
 import { formatLocalTimestamp } from "@/utility/apiValues";
@@ -55,8 +56,8 @@ export default function EmployeeScreen() {
       </ListSection>
 
       <ListSection title="Contact">
-        <ListRow icon="call-outline" title="Phone" subtitle={employee.phone} />
-        <ListRow icon="mail-outline" title="Email" subtitle={employee.email || "Not provided"} />
+        <ListRow icon="call-outline" title="Phone" subtitle={employee.phone} onPress={employee.phone ? () => void callPhone(employee.phone) : undefined} />
+        <ListRow icon="mail-outline" title="Email" subtitle={employee.email || "Not provided"} onPress={employee.email ? () => void sendEmail(employee.email!) : undefined} />
       </ListSection>
 
       <ListSection footer="Inspection requesters see only the name, occupation and position. Editing doesn't change existing assignments; reassign to share updated details.">
@@ -75,7 +76,7 @@ export default function EmployeeScreen() {
             />
           ) : null}
           {canArchiveEmployees(user, userTypeCode) ? (
-            <PrimaryButton title="Delete employee" variant="danger" leftIcon="trash-outline" onPress={() => setConfirmArchive(true)} />
+            <PrimaryButton title="Delete employee" variant="dangerSoft" leftIcon="trash-outline" onPress={() => setConfirmArchive(true)} />
           ) : null}
         </View>
       )}

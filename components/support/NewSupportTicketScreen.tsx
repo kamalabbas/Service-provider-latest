@@ -46,7 +46,7 @@ export default function NewSupportTicketScreen() {
   };
 
   return (
-    <Screen hasHeader title="New conversation" subtitle="Plain text only. Don't include passwords or verification codes.">
+    <Screen hasHeader subtitle="Plain text only. Don't include passwords or verification codes.">
       <Controller
         control={control}
         name="title"

@@ -178,3 +178,24 @@ for (const platform of ['android', 'ios']) {
     assert.equal(h.warnings.length, 1);
   });
 }
+
+test('text and controls stay readable in light and dark', () => {
+  const { Colors } = harness('android').load('constants/Colors.ts');
+  const luminance = hex => {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => { const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
+  // WCAG 2.2 AA: 4.5 for text, 3 for control outlines and icons.
+  const pairs = [
+    ...['text', 'textMuted', 'tint', 'error'].flatMap(name => [[name, 'surface', 4.5], [name, 'muted', 4.5]]),
+    ...['success', 'warning', 'info', 'error'].map(name => [name, `${name}Surface`, 4.5]),
+    ['tint', 'primaryLight', 4.5], ['textMuted', 'primaryLight', 4.5], ['textMuted', 'track', 4.5], ['textMuted', 'muted', 4.5],
+    ['buttonText', 'primary', 4.5], ['buttonText', 'danger', 4.5], ['buttonText', 'inactive', 4.5],
+    ['placeholder', 'surface', 4.5], ['tabIconDefault', 'surface', 4.5], ['borderColor', 'surface', 3], ['star', 'surface', 3],
+  ];
+  for (const mode of ['light', 'dark']) for (const [front, back, least] of pairs) {
+    const value = contrast(Colors[mode][front], Colors[mode][back]);
+    assert.ok(value >= least, `${mode}: ${front} on ${back} is ${value.toFixed(2)}, needs ${least}`);
+  }
+});

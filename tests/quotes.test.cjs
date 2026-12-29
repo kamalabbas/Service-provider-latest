@@ -163,3 +163,10 @@ test("an accepted or still-open quote blocks another for the same inspection", (
   assert.equal(blocking([quote(1, "pending", { expiresAtUtc: "2026-12-13T00:00:00Z" })]), null);
   assert.equal(blocking([quote(1, "pending", { inspectionId: 5 })]), null);
 });
+
+test('status text says who has to act', () => {
+  const { quoteStatusText } = load('utility/quoteRules.ts');
+  assert.equal(quoteStatusText('pending', 'customer'), 'Needs your answer');
+  assert.equal(quoteStatusText('pending', 'provider'), 'Waiting for the customer');
+  assert.equal(quoteStatusText('accepted', 'customer'), 'Accepted');
+});

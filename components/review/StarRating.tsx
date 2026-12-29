@@ -5,7 +5,7 @@ import { StyleSheet, View } from "react-native";
 
 /** Read-only stars, rounded to the nearest half star. */
 export function StarRating({ score, size = 16 }: { score: number | null | undefined; size?: number }) {
-  const filled = useThemeColor({}, "warning");
+  const filled = useThemeColor({}, "star");
   const empty = useThemeColor({}, "textMuted");
   const label = score == null ? "No rating" : `${score} out of 5 stars`;
   return (

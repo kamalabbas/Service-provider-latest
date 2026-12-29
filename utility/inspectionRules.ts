@@ -27,6 +27,14 @@ export function inspectionRole(inspection: Pick<Inspection, "requesterUserId" | 
   return null;
 }
 
+/** A status for one participant: says who has to act, where "Pending" wouldn't. */
+export function inspectionStatusText(status: InspectionStatus, role: InspectionRole | null): string {
+  if (status === "pending" && role === "provider") return "Needs your answer";
+  if (status === "pending" && role === "requester") return "Waiting for the provider";
+  if (status === "completed" && role === "requester") return "Completed, ready to rate";
+  return STATUS_LABELS[status] ?? status;
+}
+
 export interface InspectionActions {
   accept: boolean;
   reject: boolean;

@@ -1,5 +1,6 @@
 import { ThemedText } from "@/components/ThemedText";
 import { ListRow, ListSection } from "@/components/ui/ListSection";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Loader } from "@/components/ui/loader";
 import { Notice } from "@/components/ui/Notice";
 import { PrimaryButton } from "@/components/ui/PrimaryButton";
@@ -33,7 +34,7 @@ export default function PriceRequestsScreen() {
   const list = requests.data ?? [];
 
   return (
-    <Screen hasHeader title="Item suggestions" subtitle="Suggest an item that's missing from the price guide. An administrator reviews each one.">
+    <Screen hasHeader subtitle="Suggest an item that's missing from the price guide. Our team reviews each one.">
       {canWriteProviderPrices(user, userTypeCode) && business.data ? (
         <PrimaryButton title="Suggest a new item" leftIcon="add-circle-outline" onPress={() => router.push("/(dashboard)/(menu)/price-request-new")} style={styles.spaced} />
       ) : null}
@@ -41,7 +42,7 @@ export default function PriceRequestsScreen() {
       {requests.isLoading ? (
         <Loader visible overlay={false} message="Loading suggestions…" />
       ) : list.length === 0 ? (
-        <Notice message="No suggestions yet." />
+        <EmptyState icon="bulb-outline" title="No suggestions yet" />
       ) : (
         <>
           <ListSection>

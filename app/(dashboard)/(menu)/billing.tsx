@@ -9,21 +9,21 @@ import { Notice } from "@/components/ui/Notice";
 import { PrimaryButton } from "@/components/ui/PrimaryButton";
 import { Screen } from "@/components/ui/Screen";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { Radius, Spacing } from "@/constants/Theme";
+import { Radius, Shadow, Spacing } from "@/constants/Theme";
 import { useBusinessAccess } from "@/hooks/useBusiness";
-import { usePaymentAccount, usePaymentFlow, usePaymentPlans, useSavedCardActions, useSavedCards, useStorePrices, useStorePurchaseRecovery } from "@/hooks/usePayments";
+import { usePaymentAccount, usePaymentFlow, usePaymentPlans, useStorePrices, useStorePurchaseRecovery } from "@/hooks/usePayments";
 import { useRefreshOnReturn } from "@/hooks/useRefreshOnReturn";
 import { useSearchVisibility } from "@/hooks/useSearchVisibility";
 import { useThemeColor } from "@/hooks/useThemeColor";
-import type { PaymentOperation, PaymentPlan, PlanCode, SavedCard } from "@/interfaces/payment.interface";
+import type { PaymentOperation, PaymentPlan, PlanCode } from "@/interfaces/payment.interface";
 import { listPendingOperations, markStoreContext, type PendingOperation } from "@/services/paymentFlow";
-import { cancelSubscriptionRenewal, setupSavedCard, startSubscriptionCheckout } from "@/services/paymentService";
+import { cancelSubscriptionRenewal, startSubscriptionCheckout } from "@/services/paymentService";
 import {
   buyStoreSubscription, finishStorePurchase, openStoreSubscriptions, restoreStorePurchases, sendStorePurchase, STORE_PURCHASE_KIND, StorePurchaseError, type StoreRecovery,
 } from "@/services/storePurchases";
 import { useAuthStore } from "@/stores/authStore";
 import { useToastStore } from "@/stores/toastStore";
-import { canDeletePayments, canManagePayments, canViewPayments } from "@/utility/access";
+import { canManagePayments, canViewPayments } from "@/utility/access";
 import {
   activeSubscription, CHANNEL_NAMES, formatMinor, isCheckingRenewal, planAction, planPrice, planProductId, planSaleChannel, plansForMember, renewalReminder, storePlansMissing,
   STORE_RETRY_MESSAGE, storePurchaseErrorMessage, SUBSCRIPTION_STATUS_LABELS, subscriptionSummary, type PlanAction,
@@ -44,7 +44,7 @@ const ACTION_TITLES: Record<PlanAction, string> = {
 
 /** Guide 21: the price and renewal terms shown before consent. */
 const actionNote = (action: PlanAction, store: string, period: string) => {
-  const cancel = store === "stripe" ? "in Billing" : `in ${CHANNEL_NAMES[store] ?? "the store"}`;
+  const cancel = store === "stripe" ? "in Your plan" : `in ${CHANNEL_NAMES[store] ?? "the store"}`;
   if (action === "replace") return `This plan starts straight away with a new paid period. Your current plan stops and the time left on it is lost. It renews every ${period} until you cancel ${cancel}.`;
   return `Billed every ${period}. It renews automatically until you cancel ${cancel}; cancelling keeps your benefits until the paid period ends.`;
 };
@@ -61,7 +61,7 @@ const RENEWAL_CHECK_MS = 15_000;
 
 const BUYABLE: readonly PlanAction[] = ["subscribe", "replace"];
 
-// Guide 21: yearly plans that renew automatically, saved cards, free credits and history. On the
+// Guide 21, "Your plan": yearly plans that renew automatically, and what they include. On the
 // phones plans are bought only through Apple or Google (expo-iap): the backend opens the purchase,
 // verifies the store's proof and the app finishes it after. Cards and inspections use Stripe,
 // whose return link (/billing?operationId=…) resumes here; the app shows the verified outcome.
@@ -74,12 +74,8 @@ export default function BillingScreen() {
   const account = usePaymentAccount();
   const plans = usePaymentPlans();
   const visibility = useSearchVisibility();
-  const cards = useSavedCards();
-  const cardActions = useSavedCardActions();
   const [choice, setChoice] = useState<{ plan: PaymentPlan; action: PlanAction } | null>(null);
   const [consent, setConsent] = useState(false);
-  const [addingCard, setAddingCard] = useState(false);
-  const [removing, setRemoving] = useState<SavedCard | null>(null);
   const [pending, setPending] = useState<PendingOperation[]>([]);
   const [storeBuying, setStoreBuying] = useState(false);
   const [storeNote, setStoreNote] = useState<string | null>(null);
@@ -88,22 +84,16 @@ export default function BillingScreen() {
   const storePurchase = useRef<Purchase | null>(null);
   /** Set at once on the first tap, before the button has re-rendered as disabled. */
   const buying = useRef(false);
-  const muted = useThemeColor({}, "muted");
-  const tint = useThemeColor({}, "tint");
+  const surface = useThemeColor({}, "surface");
+  const border = useThemeColor({}, "separatorColor");
 
-  const refresh = () => Promise.all([account.refetch(), plans.refetch(), cards.refetch()]);
+  const refresh = () => Promise.all([account.refetch(), plans.refetch()]);
   const channel = planSaleChannel(Platform.OS);
   const storeName = CHANNEL_NAMES[channel] ?? channel;
   const inStore = channel !== "stripe";
   // Phones sell plans only in their store: a plan payment left over from an older version can be
   // checked or cancelled, but never opens Stripe.
   const subscriptionFlow = usePaymentFlow({ kind: "subscription", label: "Annual plan", opensPage: () => !inStore, onSettled: (op) => { if (op.status === "succeeded" && !op.refundRequired) showToast("Your plan is updated.", "success"); } });
-  // Guide 27: the server checks the exact card; a copy keeps the original and reports CARD_ALREADY_SAVED.
-  const cardFlow = usePaymentFlow({ kind: "card-setup", label: "Add a card", onSettled: (op) => {
-    if (op.status !== "succeeded") return;
-    if (op.resultCode === "CARD_ALREADY_SAVED") showToast("This card is already saved.", "info");
-    else showToast("Card saved.", "success");
-  } });
   // Any payment returned from Stripe (plans, bookings, cards) or resumed from the list below.
   const returnFlow = usePaymentFlow({ kind: "return", label: "Payment", opensPage: (op) => !(inStore && op.planCode) });
   // Apple/Google: the backend verifies the purchase; it is finished in the store only after that.
@@ -125,7 +115,7 @@ export default function BillingScreen() {
   });
   // Stripe plans only; Apple and Google plans are cancelled in the store's own settings.
   const cancelFlow = usePaymentFlow({ kind: "cancel-subscription", label: "Stop renewal", onSettled: (op) => { if (op.status === "succeeded") showToast("Your plan won't renew. You keep your benefits until it ends.", "success"); } });
-  const flows = [subscriptionFlow, storeFlow, cancelFlow, cardFlow, returnFlow];
+  const flows = [subscriptionFlow, storeFlow, cancelFlow, returnFlow];
   const recoverStore = useStorePurchaseRecovery();
 
   const allPlans = plans.data ?? [];
@@ -167,13 +157,16 @@ export default function BillingScreen() {
   }, [accountFailed, checkingRenewal, refetchAccount]));
 
   if (!canViewPayments(user)) {
-    return <Screen hasHeader><Notice tone="warning" message="You don't have permission to view billing." /></Screen>;
+    return <Screen hasHeader><Notice tone="warning" message="You don't have permission to view plans." /></Screen>;
   }
-  if (account.isLoading || plans.isLoading || member.isLoading) return <Screen hasHeader><Loader visible overlay={false} message="Loading billing…" /></Screen>;
+  if (account.isLoading || plans.isLoading || member.isLoading) return <Screen hasHeader><Loader visible overlay={false} message="Loading your plan…" /></Screen>;
 
   const data = account.data;
   // $1 Price list for members, $50 Provider for tradespeople (Provider includes the guide).
   const planList = plansForMember(allPlans, userTypeCode, data?.subscription);
+  // The plan already held has its own card at the top, so it isn't repeated in the list.
+  const offered = planList.filter((plan) => planAction(plan, data, channel) !== "current");
+  const currentPlan = activeSubscription(data?.subscription) ? allPlans.find((plan) => plan.code === data?.subscription?.planCode) ?? null : null;
   const busy = storeBuying || restoring || flows.some((flow) => flow.submitting || flow.polling);
   const chosenPrice = choice ? planPrice(choice.plan, channel) : null;
   const reminder = renewalReminder(data);
@@ -196,7 +189,7 @@ export default function BillingScreen() {
     try {
       const { purchase, context } = await buyStoreSubscription(user.id, { productId, basePlanId: planPrice(plan, channel)?.basePlanId }, replacementAccepted);
       if (purchase.purchaseState !== "purchased") {
-        setStoreNote(`${storeName} is still processing your payment. Your plan starts once it's paid; open Billing again to check.`);
+        setStoreNote(`${storeName} is still processing your payment. Your plan starts once it's paid; open Your plan again to check.`);
         return;
       }
       storePurchase.current = purchase;
@@ -246,7 +239,6 @@ export default function BillingScreen() {
     }
   };
 
-  const savedCards = cards.data ?? [];
   const blocked = visibility.known && visibility.step && visibility.step !== "plan" ? NOT_VISIBLE_YET[visibility.step] : null;
 
   const buy = () => {
@@ -276,11 +268,6 @@ export default function BillingScreen() {
     }
   };
 
-  const addCard = () => {
-    void cardFlow.start("setup", (requestId) => setupSavedCard({ requestId, consentAccepted: true }));
-    setAddingCard(false);
-  };
-
   // A returned or resumed booking/card payment links to what it created.
   const createdLink = (operation: PaymentOperation | null) =>
     operation?.inspectionId ? { title: "View your inspection", onPress: () => router.push({ pathname: "/(dashboard)/(inspections)/[id]", params: { id: String(operation.inspectionId) } }, { withAnchor: true }) }
@@ -288,9 +275,9 @@ export default function BillingScreen() {
     : undefined;
 
   return (
-    <Screen hasHeader title="Billing" onRefresh={() => Promise.all([refresh(), buying.current ? null : resumeStorePurchase()])} subtitle={inStore
-      ? `Yearly plans are paid through ${storeName}. Saved cards are for membership cards and inspections.`
-      : "Annual plans, saved cards and payment history. Card details are entered only on Stripe's secure page."}>
+    <Screen hasHeader onRefresh={() => Promise.all([refresh(), buying.current ? null : resumeStorePurchase()])} subtitle={inStore
+      ? `Paid once a year through ${storeName}.`
+      : "Paid once a year on Stripe's secure page."}>
       {activeFlow ? (
         <PaymentStatusPanel
           operation={activeFlow.operation}
@@ -311,26 +298,25 @@ export default function BillingScreen() {
         <ListSection title="Payments in progress">
           {pending.map((item) => (
             <ListRow key={item.operationId} icon="hourglass-outline" title={item.label} subtitle="Tap to check its status"
-              onPress={() => (item.kind === "card-setup" ? cardFlow : item.kind === "subscription" ? subscriptionFlow : item.kind === STORE_PURCHASE_KIND ? storeFlow : item.kind === "cancel-subscription" ? cancelFlow : returnFlow).resume(item.operationId)} />
+              // A card being saved is finished where cards are managed.
+              onPress={() => item.kind === "card-setup"
+                ? router.push({ pathname: "/(dashboard)/(menu)/payment-cards", params: { operationId: item.operationId } })
+                : (item.kind === "subscription" ? subscriptionFlow : item.kind === STORE_PURCHASE_KIND ? storeFlow : item.kind === "cancel-subscription" ? cancelFlow : returnFlow).resume(item.operationId)} />
           ))}
         </ListSection>
       ) : null}
 
       {reminder ? <Notice tone="warning" message={reminder} style={styles.spaced} /> : null}
 
-      <ListSection title="Your benefits">
-        <ListRow icon={data?.hasPriceListAccess ? "checkmark-circle" : "close-circle-outline"} title="Price list"
-          subtitle={data?.hasPriceListAccess ? "You can view the price guide." : "Buy a plan to view the price guide."} />
-        <ListRow icon={data?.hasProviderVisibility && !blocked ? "checkmark-circle" : data?.hasProviderVisibility ? "alert-circle-outline" : "close-circle-outline"} title="Visible in search"
-          subtitle={data?.hasProviderVisibility && blocked ? blocked : data?.hasProviderVisibility ? "Your services appear in customer search, and your prices count in the guide." : "Tradespeople need the Provider plan to appear in search."} />
-        <ListRow icon="ticket-outline" title="Free inspection credits" subtitle={`${data?.balance.availableComplimentary ?? 0} available`} />
-      </ListSection>
-
       {data?.subscription ? (
-        <View style={[styles.subscription, { backgroundColor: muted }]}>
+        <View style={[styles.subscription, Shadow.card, { backgroundColor: surface, borderColor: border }]}>
           <StatusBadge label={checkingRenewal ? "Checking" : SUBSCRIPTION_STATUS_LABELS[data.subscription.status] ?? data.subscription.status}
             tone={data.subscription.status === "active" ? "success" : data.subscription.status === "suspended" || data.subscription.status === "past_due" ? "danger" : "neutral"} />
-          <ThemedText type="headline">{allPlans.find((plan) => plan.code === data.subscription!.planCode)?.name ?? data.subscription.planCode}</ThemedText>
+          <View style={styles.planTop}>
+            <ThemedText type="title" style={styles.flex}>{allPlans.find((plan) => plan.code === data.subscription!.planCode)?.name ?? data.subscription.planCode}</ThemedText>
+            {currentPlan && data.subscription.channel === channel && priceText(currentPlan) ? <ThemedText type="headline" tone="tint">{`${priceText(currentPlan)}/${periodText(currentPlan)}`}</ThemedText> : null}
+          </View>
+          {currentPlan?.description ? <ThemedText type="callout">{currentPlan.description}</ThemedText> : null}
           <ThemedText type="callout" tone="muted">{subscriptionSummary(data.subscription, allPlans)}</ThemedText>
           {data.subscription.channel !== channel ? (
             <Notice message={`This plan was bought through ${CHANNEL_NAMES[data.subscription.channel] ?? "another store"}. Manage it there; you can subscribe here after it ends.`} />
@@ -344,14 +330,14 @@ export default function BillingScreen() {
         </View>
       ) : null}
 
-      <ThemedText type="label" tone="muted" style={styles.label}>PLANS</ThemedText>
+      {offered.length ? <ThemedText type="label" tone="muted" style={styles.label}>{currentPlan ? "OTHER PLANS" : "CHOOSE A PLAN"}</ThemedText> : null}
       {planList.length === 0 ? <Notice message="No plans are available right now." style={styles.spaced} /> : null}
-      {storePlansMissing(planList, channel) ? <Notice message={`Plans aren't on sale in ${storeName} yet. Please check again later.`} style={styles.spaced} /> : null}
-      {planList.map((plan) => {
+      {offered.length && storePlansMissing(planList, channel) ? <Notice message={`Plans aren't on sale in ${storeName} yet. Please check again later.`} style={styles.spaced} /> : null}
+      {offered.map((plan) => {
         const action = planAction(plan, data, channel);
         const price = priceText(plan);
         return (
-          <View key={plan.code} style={[styles.plan, { borderColor: action === "current" ? tint : muted }]}>
+          <View key={plan.code} style={[styles.plan, { borderColor: border, backgroundColor: surface }]}>
             <View style={styles.planTop}>
               <ThemedText type="headline" style={styles.flex}>{plan.name}</ThemedText>
               {price ? <ThemedText type="headline" tone="tint">{`${price}/${periodText(plan)}`}</ThemedText> : null}
@@ -362,7 +348,7 @@ export default function BillingScreen() {
               <PrimaryButton title={ACTION_TITLES[action]} variant="primary"
                 onPress={() => { setConsent(false); setChoice({ plan, action }); }} disabled={busy} />
             ) : (
-              <StatusBadge label={ACTION_TITLES[action]} tone={action === "current" ? "success" : "neutral"} />
+              <StatusBadge label={ACTION_TITLES[action]} tone="neutral" />
             )}
           </View>
         );
@@ -373,24 +359,20 @@ export default function BillingScreen() {
       ) : null}
       <PlanLegalLinks />
 
-      <ListSection title="Saved cards" footer="Cards are stored by Stripe. We only see the brand, last 4 digits and expiry.">
-        {savedCards.map((card) => (
-          <ListRow
-            key={card.id}
-            icon="card-outline"
-            title={`${card.brand.toUpperCase()} •••• ${card.last4}${card.isDefault ? " (default)" : ""}`}
-            subtitle={`Expires ${String(card.expMonth).padStart(2, "0")}/${card.expYear}`}
-            onPress={() => setRemoving(card)}
-          />
-        ))}
-        {savedCards.length === 0 ? <ListRow icon="card-outline" title="No saved cards" /> : null}
+      <ListSection title="Your benefits">
+        <ListRow icon={data?.hasPriceListAccess ? "checkmark-circle" : "close-circle-outline"} title="Price guide"
+          subtitle={data?.hasPriceListAccess ? "You can view the price guide." : "Included with a plan."} />
+        {/* Only tradespeople can appear in search. */}
+        {userTypeCode === "tradeperson" || data?.hasProviderVisibility ? (
+          <ListRow icon={data?.hasProviderVisibility && !blocked ? "checkmark-circle" : data?.hasProviderVisibility ? "alert-circle-outline" : "close-circle-outline"} title="Visible in search"
+            subtitle={data?.hasProviderVisibility && blocked ? blocked : data?.hasProviderVisibility ? "Your services appear in customer search, and your prices count in the guide." : "Tradespeople need the Provider plan to appear in search."} />
+        ) : null}
+        <ListRow icon="ticket-outline" title="Free inspection credits" subtitle={`${data?.balance.availableComplimentary ?? 0} available`} />
       </ListSection>
-      {canManagePayments(user) ? (
-        <PrimaryButton title="Add a card" variant="secondary" leftIcon="add-circle-outline" onPress={() => { setConsent(false); setAddingCard(true); }} disabled={busy} style={styles.spaced} />
-      ) : null}
 
-      <ListSection title="History">
-        <ListRow icon="receipt-outline" title="Payments and refunds" subtitle="Receipts, refunds and free credits" onPress={() => router.push("/(dashboard)/(menu)/billing-history")} />
+      <ListSection title="Payments">
+        <ListRow icon="receipt-outline" title="Payment history" subtitle="Receipts, refunds and free credits" onPress={() => router.push("/(dashboard)/(menu)/billing-history")} />
+        <ListRow icon="help-circle-outline" title="Where to pay" subtitle="ID cards, inspections and everything else" onPress={() => router.push("/(dashboard)/(menu)/where-to-pay")} />
       </ListSection>
 
       <ConfirmModal
@@ -419,36 +401,6 @@ export default function BillingScreen() {
         onCancel={() => setStoppingRenewal(false)}
       />
 
-      <ConfirmModal
-        visible={addingCard}
-        icon="card-outline"
-        title="Add a card"
-        message="You'll enter the card on Stripe's secure page. Nothing is charged now; it becomes your default card. If it's a card you've already saved, we keep the one you have."
-        confirmLabel="Continue"
-        confirmDisabled={!consent}
-        onConfirm={addCard}
-        onCancel={() => setAddingCard(false)}
-        customContent={<ConsentCheck checked={consent} onChange={setConsent} label="I agree to save this card for future payments." />}
-      />
-
-      <ConfirmModal
-        visible={removing !== null}
-        icon="card-outline"
-        title={removing ? `${removing.brand.toUpperCase()} •••• ${removing.last4}` : ""}
-        message="Make this your default card, or remove it."
-        confirmLabel="Remove card"
-        tone="danger"
-        isLoading={cardActions.remove.isPending}
-        onConfirm={() => removing && canDeletePayments(user) && cardActions.remove.mutate(removing.id, {
-          onSuccess: () => { showToast("Card removed.", "success"); setRemoving(null); },
-          onError: () => setRemoving(null),
-        })}
-        onCancel={() => setRemoving(null)}
-        customContent={removing && !removing.isDefault && canManagePayments(user) ? (
-          <PrimaryButton title="Make default" variant="secondary" leftIcon="star-outline" loading={cardActions.setDefault.isPending}
-            onPress={() => cardActions.setDefault.mutate(removing.id, { onSuccess: () => { showToast("Default card updated.", "success"); setRemoving(null); } })} />
-        ) : null}
-      />
     </Screen>
   );
 }
@@ -456,7 +408,7 @@ export default function BillingScreen() {
 const styles = StyleSheet.create({
   spaced: { marginBottom: Spacing.lg },
   label: { marginBottom: Spacing.sm, marginLeft: Spacing.xs, letterSpacing: 0.6 },
-  subscription: { borderRadius: Radius.lg, padding: Spacing.lg, gap: Spacing.sm, marginBottom: Spacing.xl },
+  subscription: { borderRadius: Radius.lg, borderWidth: StyleSheet.hairlineWidth, padding: Spacing.lg, gap: Spacing.sm, marginBottom: Spacing.xl },
   plan: { borderRadius: Radius.lg, borderWidth: 1.5, padding: Spacing.lg, gap: Spacing.sm, marginBottom: Spacing.md },
   planTop: { flexDirection: "row", alignItems: "center", gap: Spacing.sm },
   flex: { flex: 1 },

@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBarBackdrop } from "./StatusBarBackdrop";
 
 type ScreenProps = PropsWithChildren<{
+  /** Leave out when the stack header above already shows the same words. */
   title?: string;
   subtitle?: string;
   /** Rendered to the right of the title, e.g. an avatar. */
@@ -59,11 +60,11 @@ export function Screen({ title, subtitle, accessory, grouped = true, hasHeader =
         <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={tint} colors={[tint]} progressViewOffset={hasHeader ? 0 : insets.top} />
       ) : undefined}
     >
-      {title ? (
-        <View style={styles.header}>
+      {title || subtitle ? (
+        <View style={[styles.header, title ? null : styles.introOnly]}>
           <View style={styles.headerText}>
-            <ThemedText type="display">{title}</ThemedText>
-            {subtitle ? <ThemedText type="callout" tone="muted" style={styles.subtitle}>{subtitle}</ThemedText> : null}
+            {title ? <ThemedText type="display">{title}</ThemedText> : null}
+            {subtitle ? <ThemedText type="callout" tone="muted" style={title ? styles.subtitle : undefined}>{subtitle}</ThemedText> : null}
           </View>
           {accessory}
         </View>
@@ -87,6 +88,7 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
     marginBottom: Spacing.xl,
   },
+  introOnly: { marginBottom: Spacing.lg },
   headerText: { flex: 1 },
   subtitle: { marginTop: Spacing.xs },
 });

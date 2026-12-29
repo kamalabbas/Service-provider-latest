@@ -115,7 +115,7 @@ export default function CardScreen() {
               <Notice message={REPLACEMENT_BLOCK_TEXT[replaceBlock]} />
             ) : standing.ready ? (
               <>
-                <ThemedText type="callout" tone="muted">If your card is lost, stolen, expired or about to expire, request a replacement. An administrator reviews it.</ThemedText>
+                <ThemedText type="callout" tone="muted">If your card is lost, stolen, expired or about to expire, request a replacement. Our team reviews it.</ThemedText>
                 <PrimaryButton title="Request a replacement" variant="secondary" leftIcon="refresh-outline" onPress={() => { setReason(""); setReplacing(true); }} />
               </>
             ) : standing.failed ? (

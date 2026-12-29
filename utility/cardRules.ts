@@ -66,7 +66,7 @@ export function replacementBlock(card: Card, cards: readonly Card[], requests: r
 
 export const REPLACEMENT_BLOCK_TEXT: Record<"open_request" | "newer_card", string> = {
   open_request: "A request for this card is already in progress, so you can't make another one. If it's rejected, you can request again.",
-  newer_card: "A newer card has been made. If you need a replacement, open the newer card under Membership cards.",
+  newer_card: "A newer card has been made. If you need a replacement, open the newer card under ID cards.",
 };
 
 const isOwner = (card: Pick<Card, "ownerUserId">, user?: User | null) => !!user?.id && String(card.ownerUserId) === user.id;
@@ -136,7 +136,7 @@ export function cardSummary(card: Card, now = Date.now()): { title: string; text
   switch (card.status) {
     case "issued": return { title: "Your card has been made", text: "It will be sent to your delivery address. Once you have it in your hands, confirm below.", tone: "info" };
     case "dispatched": return { title: "Your card is on its way", text: "Once it arrives, confirm below to activate it.", tone: "info" };
-    case "delivery_failed": return { title: "Delivery failed", text: "An administrator will resend or reissue your card. You don't need to do anything yet.", tone: "warning" };
+    case "delivery_failed": return { title: "Delivery failed", text: "Our team will resend or reissue your card. You don't need to do anything yet.", tone: "warning" };
     default: return { title: CARD_STATUS_LABELS[card.status] ?? card.status, text: "", tone: "neutral" };
   }
 }

@@ -38,11 +38,11 @@ export default function PriceSubmitScreen() {
   const selectedDraft = selected ? draftForItem(openDrafts, selected.id) : null;
 
   return (
-    <Screen hasHeader title="Add a price" subtitle={`Save a draft of your ${currentUtcYear()} price for an item, then confirm it in My prices. You can price items that match one of your active service listings.`}>
+    <Screen hasHeader subtitle={`Save a draft of your ${currentUtcYear()} price for an item, then confirm it in My prices. You can price items that match one of your active services.`}>
       {items.isLoading ? (
         <Loader visible overlay={false} message="Loading items…" />
       ) : list.length === 0 ? (
-        <Notice message="No items are available to price. You need an active service listing for the item's occupation." />
+        <Notice message="No items are available to price. You need an active service for the item's occupation." />
       ) : (
         <>
           <ListSection>

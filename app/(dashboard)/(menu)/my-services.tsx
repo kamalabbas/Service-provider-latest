@@ -1,5 +1,6 @@
 import { VisibilityPrompt } from "@/components/business/VisibilityPrompt";
 import { ListRow, ListSection } from "@/components/ui/ListSection";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Loader } from "@/components/ui/loader";
 import { Notice } from "@/components/ui/Notice";
 import { PrimaryButton } from "@/components/ui/PrimaryButton";
@@ -39,13 +40,10 @@ export default function MyServicesScreen() {
   const canPublish = canManageOwnServices(user, userTypeCode);
 
   return (
-    <Screen hasHeader title="My services" subtitle="Listings customers find when they search nearby.">
+    <Screen hasHeader subtitle="What customers find when they search nearby.">
       {canPublish && business ? (
         <>
           <VisibilityPrompt hideWhenOnServices />
-          {services.every((service) => service.archivedAtUtc) ? (
-            <Notice tone="warning" message="You're not visible in search yet. Add at least one service so customers can find you." style={styles.add} />
-          ) : null}
           <PrimaryButton title="Add a service" leftIcon="add-circle-outline" onPress={() => router.push("/(dashboard)/(menu)/my-service-edit")} style={styles.add} />
         </>
       ) : (
@@ -55,7 +53,8 @@ export default function MyServicesScreen() {
       <SegmentedControl options={FILTERS} value={filter} onChange={setFilter} style={styles.filter} />
 
       {shown.length === 0 ? (
-        <Notice message={filter === "active" ? "You have no active listings." : "You have no deleted listings."} />
+        <EmptyState icon="construct-outline" title={filter === "active" ? "No services yet" : "No deleted services"}
+          text={filter === "active" ? "Customers can't find you in search until you add one." : undefined} />
       ) : (
         <ListSection>
           {shown.map((service) => (

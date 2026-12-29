@@ -13,7 +13,7 @@ export default function SetupLayout() {
   // The root navigator owns fallback navigation; render nothing once access changes.
   if (!needsSetup) return null;
 
-  // Screens render their own large titles; the header only provides back navigation.
+  // Setup screens render their own large titles; the shared support screens use the header's.
   return (
     <Stack
       screenOptions={{
@@ -28,9 +28,9 @@ export default function SetupLayout() {
       <Stack.Screen name="index" options={{ title: "Account Setup", headerShown: false }} />
       <Stack.Screen name="member-type" options={{ title: "Member Type" }} />
       <Stack.Screen name="profile" options={{ title: "Profile" }} />
-      <Stack.Screen name="support" options={{ title: "Support" }} />
-      <Stack.Screen name="support-new" options={{ title: "New conversation" }} />
-      <Stack.Screen name="support-ticket" options={{ title: "Conversation" }} />
+      <Stack.Screen name="support" options={{ title: "Support", headerTitle: "Support" }} />
+      <Stack.Screen name="support-new" options={{ title: "New conversation", headerTitle: "New conversation" }} />
+      <Stack.Screen name="support-ticket" options={{ title: "Conversation", headerTitle: "Conversation" }} />
     </Stack>
   );
 }

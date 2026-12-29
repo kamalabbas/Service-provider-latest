@@ -8,7 +8,7 @@ export type StatusTone = "info" | "success" | "warning" | "danger" | "neutral";
 /** A small colored pill for a record's status. */
 export function StatusBadge({ label, tone = "info" }: { label: string; tone?: StatusTone }) {
   const colors = {
-    info: { background: useThemeColor({}, "primaryLight"), text: useThemeColor({}, "tint") },
+    info: { background: useThemeColor({}, "infoSurface"), text: useThemeColor({}, "info") },
     success: { background: useThemeColor({}, "successSurface"), text: useThemeColor({}, "success") },
     warning: { background: useThemeColor({}, "warningSurface"), text: useThemeColor({}, "warning") },
     danger: { background: useThemeColor({}, "errorSurface"), text: useThemeColor({}, "error") },

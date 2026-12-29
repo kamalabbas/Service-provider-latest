@@ -108,6 +108,13 @@ export function expiryText(expiresAtUtc: string, now = Date.now()): string {
 }
 
 /** Badge colors for list cards. */
+/** A status for one side: says who has to act, where "Pending" wouldn't. */
+export function quoteStatusText(status: QuoteStatus, role: QuoteRole | null): string {
+  if (status === "pending" && role === "customer") return "Needs your answer";
+  if (status === "pending" && role === "provider") return "Waiting for the customer";
+  return QUOTE_STATUS_LABELS[status] ?? status;
+}
+
 export const QUOTE_STATUS_TONES: Record<QuoteStatus, "info" | "success" | "warning" | "danger" | "neutral"> = {
   pending: "warning",
   accepted: "success",

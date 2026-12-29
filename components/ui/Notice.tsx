@@ -13,7 +13,7 @@ type NoticeProps = {
 // Inline, non-dismissible status message within a screen.
 export function Notice({ message, tone = "info", style }: NoticeProps) {
   const colors = {
-    info: { surface: useThemeColor({}, "primaryLight"), accent: useThemeColor({}, "tint"), icon: "information-circle" as const },
+    info: { surface: useThemeColor({}, "infoSurface"), accent: useThemeColor({}, "info"), icon: "information-circle" as const },
     warning: { surface: useThemeColor({}, "warningSurface"), accent: useThemeColor({}, "warning"), icon: "warning" as const },
     error: { surface: useThemeColor({}, "errorSurface"), accent: useThemeColor({}, "error"), icon: "alert-circle" as const },
   }[tone];

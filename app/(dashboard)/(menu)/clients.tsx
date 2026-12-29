@@ -1,5 +1,6 @@
 import { RelationshipCard } from "@/components/client/RelationshipCard";
 import { ThemedText } from "@/components/ThemedText";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Loader } from "@/components/ui/loader";
 import { Notice } from "@/components/ui/Notice";
 import { PrimaryButton } from "@/components/ui/PrimaryButton";
@@ -59,14 +60,14 @@ export default function ClientsScreen() {
   );
 
   return (
-    <Screen hasHeader title="My clients" subtitle="Customers whose inspection requests your business accepted.">
+    <Screen hasHeader subtitle="Customers whose inspection requests your business accepted.">
       {toggle("Show hidden", includeHidden, setIncludeHidden)}
       {toggle("Include deleted businesses", includeArchived, setIncludeArchived)}
 
       {clients.isLoading ? (
         <Loader visible overlay={false} message="Loading clients…" />
       ) : list.length === 0 ? (
-        <Notice message="No clients yet. They appear here when you accept an inspection request." />
+        <EmptyState icon="people-circle-outline" title="No clients yet" text="Customers appear here when you accept their inspection request." />
       ) : (
         <>
           <PrimaryButton

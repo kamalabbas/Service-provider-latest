@@ -147,7 +147,7 @@ export function storePlansMissing(plans: readonly Pick<PaymentPlan, "prices">[],
 /** Paid in the store, but our server hasn't confirmed it: it is re-sent automatically. */
 export const STORE_RETRY_MESSAGE = "Your payment went through, but we couldn't confirm it yet. Don't buy again: we'll keep trying each time you open the app.";
 
-/** Store purchase refusals, shown in Billing (the endpoint doesn't toast). */
+/** Store purchase refusals, shown in Your plan (the endpoint doesn't toast). */
 export function storePurchaseErrorMessage(error: { code?: string }): string {
   switch (error.code) {
     case "STORE_PURCHASE_INVALID":
@@ -237,7 +237,7 @@ export const REFUND_STATUS_LABELS: Record<string, string> = {
 /** Funding sources on card requests and inspections. */
 export const FUNDING_LABELS: Record<string, string> = {
   paid: "Paid",
-  allowance: "Free card credit",
+  allowance: "Free ID card credit",
   admin_waiver: "Free (arranged by our team)",
   legacy: "Before payments",
   complimentary: "Free inspection credit",
@@ -255,10 +255,25 @@ export function subscriptionSummary(subscription: PaymentSubscription, plans: re
   const store = CHANNEL_NAMES[subscription.channel] ?? "the store";
   const renews = subscription.autoRenews && !["cancelled", "canceled"].includes(subscription.status);
   const parts = [renews
-    ? `Renews automatically${until ? ` on ${until}` : ""}. You can cancel any time in ${subscription.channel === "stripe" ? "Billing" : store}.`
+    ? `Renews automatically${until ? ` on ${until}` : ""}. You can cancel any time in ${subscription.channel === "stripe" ? "Your plan" : store}.`
     : `Paid until ${until ?? "the end of your term"}. It won't renew.`];
   if (subscription.upcomingPlanCode) parts.push(`${name(subscription.upcomingPlanCode)} starts when this one ends.`);
   return parts.join(" ");
+}
+
+/** One line on the member's plan, for the Account list and Home; null until the account is loaded. */
+export function planStatusText(account: Pick<PaymentAccount, "subscription"> | null | undefined): string | null {
+  if (!account) return null;
+  const { subscription } = account;
+  if (!subscription) return "No plan yet";
+  if (isCheckingRenewal(subscription)) return "Checking your renewal…";
+  const term = activeSubscription(subscription);
+  if (!term) return "Your plan has ended";
+  const name = `${PLAN_NAMES[term.planCode] ?? term.planCode} plan`;
+  if (term.status === "suspended" || term.status === "past_due") return `${name}: paused, payment problem`;
+  const until = term.paidUntilUtc ? new Date(term.paidUntilUtc).toLocaleDateString() : null;
+  if (!until) return name;
+  return `${name}: ${term.autoRenews && term.status === "active" ? "renews" : "ends"} on ${until}`;
 }
 
 /** Payment history names channels "apple"/"google", unlike the subscription's "app_store"/"google_play". */
@@ -267,7 +282,7 @@ const PRODUCT_NAMES: Record<string, string> = { provider_year: "Provider", price
 const PURPOSE_LABELS: Record<string, string> = {
   subscription: "Subscription payment",
   inspection_confirmation: "Inspection booking fee",
-  card_request: "Membership card",
+  card_request: "ID card",
 };
 
 /** What a payment was for and how it was paid. First purchases and renewals are both "subscription". */
@@ -300,7 +315,7 @@ export function renewalReminder(account: Pick<PaymentAccount, "subscription" | "
   if (term.replacementRequired) {
     const next = PLAN_NAMES[account?.eligiblePlanCode ?? ""] ?? "new";
     if (term.renewalOffRequired && term.channel === "app_store") {
-      return `Your member type changed, so you need the ${next} plan. Turn off your current plan's renewal in the App Store, then come back to Billing.`;
+      return `Your member type changed, so you need the ${next} plan. Turn off your current plan's renewal in the App Store, then come back here.`;
     }
     return term.canReplace
       ? `Your member type changed, so you need the ${next} plan. You can buy it now (the time left on your current plan is lost) or when your current plan ends${until ? ` on ${until}` : ""}.`
@@ -309,7 +324,7 @@ export function renewalReminder(account: Pick<PaymentAccount, "subscription" | "
   if (term.autoRenews || term.upcomingPlanCode || !term.paidUntilUtc) return null;
   const daysLeft = (new Date(term.paidUntilUtc).getTime() - now) / 86_400_000;
   if (daysLeft > RENEWAL_NOTICE_DAYS) return null;
-  return `Your plan ends on ${until} and won't renew. Subscribe again in Billing to keep your benefits.`;
+  return `Your plan ends on ${until} and won't renew. Subscribe again to keep your benefits.`;
 }
 
 

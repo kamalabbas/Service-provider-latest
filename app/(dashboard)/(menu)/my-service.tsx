@@ -33,15 +33,15 @@ export default function MyServiceScreen() {
   const [confirmArchive, setConfirmArchive] = useState(false);
   const jobs = useOpenInspections("provider", confirmArchive);
 
-  if (isLoading) return <Screen hasHeader><Loader visible overlay={false} message="Loading the listing…" /></Screen>;
-  if (!service) return <Screen hasHeader><Notice tone="warning" message="This listing is unavailable." /></Screen>;
+  if (isLoading) return <Screen hasHeader><Loader visible overlay={false} message="Loading the service…" /></Screen>;
+  if (!service) return <Screen hasHeader><Notice tone="warning" message="This service is unavailable." /></Screen>;
 
   const archived = Boolean(service.archivedAtUtc);
   const archiveService = () =>
     archive.mutate(service.id, {
       onSuccess: () => {
         setConfirmArchive(false);
-        showToast("The listing has been deleted.", "success");
+        showToast("The service has been deleted.", "success");
         refetch();
       },
       onError: () => refetch(),
@@ -51,7 +51,7 @@ export default function MyServiceScreen() {
     <Screen hasHeader title={service.title}>
       {archived ? (
         <Notice
-          message={`Deleted ${formatLocalTimestamp(service.archivedAtUtc!)}. It no longer appears in search and can't be edited. Create a new listing if you offer this again.`}
+          message={`Deleted ${formatLocalTimestamp(service.archivedAtUtc!)}. It no longer appears in search and can't be edited. Add it again if you offer it later.`}
           style={styles.notice}
         />
       ) : null}
@@ -63,9 +63,8 @@ export default function MyServiceScreen() {
         </View>
       </ListSection>
 
-      <ListSection title="Listing location" footer="This is the listing's own location, separate from your business address.">
+      <ListSection title="Service location" footer="Customers are matched to this location, not your business address.">
         <ListRow icon="location-outline" title="Area" subtitle={`${service.suburb}, ${referenceLabel(regions.data, service.regionCode)}`} />
-        <ListRow icon="navigate-outline" title="Coordinates" subtitle={`${service.latitude}, ${service.longitude}`} />
       </ListSection>
 
       <ListSection>
@@ -77,14 +76,14 @@ export default function MyServiceScreen() {
         <View style={styles.actions}>
           {canManageOwnServices(user, userTypeCode) ? (
             <PrimaryButton
-              title="Edit listing"
+              title="Edit service"
               variant="secondary"
               leftIcon="create-outline"
               onPress={() => router.push({ pathname: "/(dashboard)/(menu)/my-service-edit", params: { id: String(service.id) } })}
             />
           ) : null}
           {canArchiveOwnServices(user, userTypeCode) ? (
-            <PrimaryButton title="Delete listing" variant="danger" leftIcon="trash-outline" onPress={() => setConfirmArchive(true)} />
+            <PrimaryButton title="Delete service" variant="dangerSoft" leftIcon="trash-outline" onPress={() => setConfirmArchive(true)} />
           ) : null}
         </View>
       )}
@@ -93,8 +92,8 @@ export default function MyServiceScreen() {
         visible={confirmArchive}
         icon="trash-outline"
         tone="danger"
-        title="Delete this listing?"
-        message="It's removed from search and can't be restored. Past inspections and quotes keep their details. You can create a new listing later."
+        title="Delete this service?"
+        message="It's removed from search and can't be restored. Past inspections and quotes keep their details. You can add a new service later."
         confirmLabel="Delete"
         customContent={
           <OpenJobsNotice ready={jobs.ready} failed={jobs.failed}

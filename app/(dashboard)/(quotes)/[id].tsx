@@ -13,7 +13,7 @@ import { downloadQuotePdf } from "@/services/quoteService";
 import { useAuthStore } from "@/stores/authStore";
 import { useToastStore } from "@/stores/toastStore";
 import { formatAud, formatLocalTimestamp } from "@/utility/apiValues";
-import { QUOTE_STATUS_LABELS, expiryText, quoteActions, quotePdfFileName, quoteRole } from "@/utility/quoteRules";
+import { QUOTE_STATUS_LABELS, expiryText, quoteActions, quotePdfFileName, quoteRole, quoteStatusText } from "@/utility/quoteRules";
 import { isAxiosError } from "axios";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
@@ -75,7 +75,7 @@ export default function QuoteScreen() {
   };
 
   return (
-    <Screen hasHeader title={formatAud(quote.totalAmount)} subtitle={`${quote.quoteNumber} · ${QUOTE_STATUS_LABELS[quote.status] ?? quote.status}`}>
+    <Screen hasHeader title={formatAud(quote.totalAmount)} subtitle={`${quote.quoteNumber} · ${quoteStatusText(quote.status, role)}`}>
       {pending ? (
         <Notice
           tone={allowed.accept || role === "provider" ? "info" : "warning"}
@@ -84,7 +84,7 @@ export default function QuoteScreen() {
         />
       ) : null}
 
-      <ListSection title="Quote">
+      <ListSection title="Quote" footer={role === "customer" ? "You pay the provider directly, not in the app." : undefined}>
         <ListRow icon="construct-outline" title={quote.serviceTitle} subtitle={quote.businessName} />
         <ListRow
           icon="person-outline"
@@ -116,6 +116,12 @@ export default function QuoteScreen() {
         </View>
       </ListSection>
 
+      <View style={styles.actions}>
+        {allowed.accept ? <PrimaryButton title="Accept quote" leftIcon="checkmark-circle-outline" onPress={() => setConfirmAccept(true)} /> : null}
+        {allowed.reject ? <PrimaryButton title="Reject quote" variant="dangerSoft" leftIcon="close-circle-outline" onPress={() => setPrompt("reject")} /> : null}
+        {allowed.withdraw ? <PrimaryButton title="Withdraw quote" variant="dangerSoft" leftIcon="arrow-undo-outline" onPress={() => setPrompt("withdraw")} /> : null}
+      </View>
+
       {quote.history.length ? (
         <ListSection title="History">
           {quote.history.map((event, index) => (
@@ -128,12 +134,6 @@ export default function QuoteScreen() {
           ))}
         </ListSection>
       ) : null}
-
-      <View style={styles.actions}>
-        {allowed.accept ? <PrimaryButton title="Accept quote" leftIcon="checkmark-circle-outline" onPress={() => setConfirmAccept(true)} /> : null}
-        {allowed.reject ? <PrimaryButton title="Reject quote" variant="danger" leftIcon="close-circle-outline" onPress={() => setPrompt("reject")} /> : null}
-        {allowed.withdraw ? <PrimaryButton title="Withdraw quote" variant="danger" leftIcon="arrow-undo-outline" onPress={() => setPrompt("withdraw")} /> : null}
-      </View>
 
       <ConfirmModal
         visible={confirmAccept}
@@ -171,5 +171,5 @@ export default function QuoteScreen() {
 const styles = StyleSheet.create({
   notice: { marginBottom: Spacing.xl },
   pdf: { padding: Spacing.lg, gap: Spacing.md },
-  actions: { gap: Spacing.md, marginBottom: Spacing.lg },
+  actions: { gap: Spacing.md, marginBottom: Spacing.xl },
 });

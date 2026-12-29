@@ -187,7 +187,7 @@ export function useAuth() {
     mutationFn: changeEmail,
     onError: (error) => notifyApiError(error, { action: "changeEmail" }),
     onSuccess: () => {
-      showToast("PIN sent to new email", "success");
+      showToast("We sent a code to your new email.", "success");
     },
   });
 

@@ -59,7 +59,7 @@ export default function RequestInspectionScreen() {
 function RequestForm({ service, profile, account }: { service: DiscoveredService; profile: Profile | null; account: PaymentAccount }) {
   const router = useRouter();
   const regions = useReferenceChoices("regions");
-  const muted = useThemeColor({}, "muted");
+  const highlight = useThemeColor({}, "primaryLight");
   const [consent, setConsent] = useState(false);
   const flow = usePaymentFlow({ kind: "inspection", label: `Inspection: ${service.title}` });
   const { control, handleSubmit, setError, formState: { errors } } = useForm<InspectionRequestFormValues>({
@@ -117,7 +117,7 @@ function RequestForm({ service, profile, account }: { service: DiscoveredService
 
       {operation?.status === "succeeded" || flow.confirming ? null : (
         <>
-          <View style={[styles.cost, { backgroundColor: muted }]}>
+          <View style={[styles.cost, { backgroundColor: highlight }]}>
             <ThemedText type="label" tone="muted">BOOKING FEE</ThemedText>
             {free ? (
               <>

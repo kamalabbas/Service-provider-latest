@@ -1,5 +1,6 @@
 import { ThemedText } from "@/components/ThemedText";
 import { ListRow, ListSection } from "@/components/ui/ListSection";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Loader } from "@/components/ui/loader";
 import { Notice } from "@/components/ui/Notice";
 import { PrimaryButton } from "@/components/ui/PrimaryButton";
@@ -32,11 +33,11 @@ export default function AnnouncementsScreen() {
   const list = announcements.data ?? [];
 
   return (
-    <Screen hasHeader title="Announcements" subtitle="News and updates from the team.">
+    <Screen hasHeader subtitle="News and updates from the team.">
       {announcements.isLoading ? (
         <Loader visible overlay={false} message="Loading announcements…" />
       ) : list.length === 0 ? (
-        <Notice message="No announcements right now." />
+        <EmptyState icon="megaphone-outline" title="No announcements right now" />
       ) : (
         <>
           <ListSection>

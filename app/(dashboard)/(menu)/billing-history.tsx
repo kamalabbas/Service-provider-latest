@@ -48,7 +48,7 @@ export default function BillingHistoryScreen() {
     ) : null;
 
   return (
-    <Screen hasHeader title="Payment history">
+    <Screen hasHeader>
       <SegmentedControl options={TABS} value={tab} onChange={setTab} style={styles.spaced} />
 
       {tab === "payments" ? (
@@ -90,13 +90,13 @@ export default function BillingHistoryScreen() {
               {(refunds.data ?? []).length === 0 ? <ListRow icon="return-down-back-outline" title="No inspection refunds" /> : null}
             </ListSection>
             {more(refunds)}
-            <ListSection title="Membership cards">
+            <ListSection title="ID cards">
               {(cardRefunds.data ?? []).map((item) => (
                 <ListRow key={item.id} icon="return-down-back-outline"
                   title={`${REFUND_STATUS_LABELS[item.status] ?? item.status} · ${formatMinor(item.amountMinor)}`}
                   subtitle={[formatLocalTimestamp(item.createdAtUtc), item.reason].filter(Boolean).join(" · ")} />
               ))}
-              {(cardRefunds.data ?? []).length === 0 ? <ListRow icon="return-down-back-outline" title="No card refunds" /> : null}
+              {(cardRefunds.data ?? []).length === 0 ? <ListRow icon="return-down-back-outline" title="No ID card refunds" /> : null}
             </ListSection>
             {more(cardRefunds)}
           </>

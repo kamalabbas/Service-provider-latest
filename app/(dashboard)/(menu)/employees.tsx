@@ -1,5 +1,6 @@
 import { ThemedText } from "@/components/ThemedText";
 import { ListRow, ListSection } from "@/components/ui/ListSection";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Loader } from "@/components/ui/loader";
 import { Notice } from "@/components/ui/Notice";
 import { PrimaryButton } from "@/components/ui/PrimaryButton";
@@ -38,11 +39,14 @@ export default function EmployeesScreen() {
   const canAdd = canManageEmployees(user, userTypeCode);
 
   return (
-    <Screen hasHeader title="Employees" subtitle="Workers you can assign to inspections. They don't sign in to the app.">
+    <Screen hasHeader subtitle="Workers you can assign to inspections. They don't sign in to the app.">
       {canAdd && business.data ? (
         <PrimaryButton title="Add an employee" leftIcon="person-add-outline" onPress={() => router.push("/(dashboard)/(menu)/employee-edit")} style={styles.spaced} />
       ) : canAdd ? (
-        <Notice message="Add your business first. Employees belong to your active business." style={styles.spaced} />
+        <>
+          <Notice message="Add your business first. Employees belong to your active business." style={styles.spaced} />
+          <PrimaryButton title="Add your business" leftIcon="add-circle-outline" onPress={() => router.push("/(dashboard)/(menu)/business-edit")} style={styles.spaced} />
+        </>
       ) : null}
 
       <SegmentedControl options={FILTERS} value={filter} onChange={setFilter} style={styles.spaced} />
@@ -50,7 +54,7 @@ export default function EmployeesScreen() {
       {employees.isLoading ? (
         <Loader visible overlay={false} message="Loading employees…" />
       ) : list.length === 0 ? (
-        <Notice message={filter === "active" ? "You have no active employees." : "No employees yet."} />
+        <EmptyState icon="people-outline" title="No employees yet" text="Add the people you send to inspections." />
       ) : (
         <>
           <ListSection>
@@ -58,7 +62,7 @@ export default function EmployeesScreen() {
               <ListRow
                 key={employee.id}
                 icon={employee.archivedAtUtc ? "trash-outline" : "person-outline"}
-                title={employee.archivedAtUtc ? `${employeeName(employee)} (archived)` : employeeName(employee)}
+                title={employee.archivedAtUtc ? `${employeeName(employee)} (deleted)` : employeeName(employee)}
                 subtitle={[employee.occupationName, employee.positionName].filter(Boolean).join(" · ")}
                 onPress={() => router.push({ pathname: "/(dashboard)/(menu)/employee", params: { id: String(employee.id) } })}
               />

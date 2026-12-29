@@ -21,8 +21,8 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 const STATUS_NOTES: Partial<Record<CardRequest["status"], string>> = {
-  pending: "An administrator will review this request. You can change the delivery address or cancel (with a full refund) until then.",
-  accepted: "Approved. Next, an administrator makes and sends your card; it then appears under My cards, where you confirm when it arrives. The address is now locked.",
+  pending: "Our team will review this request. You can change the delivery address or cancel (with a full refund) until then.",
+  accepted: "Approved. Next, our team makes and sends your card; it then appears under ID cards, where you confirm when it arrives. The address is now locked.",
   rejected: "Rejected. You can submit a new request if you're still eligible.",
   cancelled: "Cancelled. You can submit a new request if you're still eligible.",
 };
@@ -52,7 +52,7 @@ export default function CardRequestScreen() {
         <Notice tone={request.status === "rejected" ? "warning" : "info"} message={STATUS_NOTES[request.status]!} style={styles.notice} />
       ) : null}
       {request.status === "accepted" ? (
-        <PrimaryButton title="Go to Membership cards" variant="secondary" leftIcon="wallet-outline" onPress={() => router.push("/(dashboard)/(menu)/cards")} style={styles.notice} />
+        <PrimaryButton title="Go to ID cards" variant="secondary" leftIcon="id-card-outline" onPress={() => router.push("/(dashboard)/(menu)/cards")} style={styles.notice} />
       ) : null}
 
       <ListSection title="Card for">
@@ -97,8 +97,8 @@ export default function CardRequestScreen() {
       ) : null}
 
       {request.cardId ? (
-        <ListSection title="Card">
-          <ListRow icon="wallet-outline" title="View the issued card"
+        <ListSection title="ID card">
+          <ListRow icon="id-card-outline" title="View the ID card"
             onPress={() => router.push({ pathname: "/(dashboard)/(menu)/card", params: { id: String(request.cardId) } })} />
         </ListSection>
       ) : null}
@@ -125,7 +125,7 @@ export default function CardRequestScreen() {
       {!editing ? (
         <View style={styles.actions}>
           {allowed.editAddress ? <PrimaryButton title="Change delivery address" variant="secondary" leftIcon="create-outline" onPress={() => setEditing(true)} /> : null}
-          {allowed.cancel ? <PrimaryButton title="Cancel request" variant="danger" leftIcon="close-outline" onPress={() => setConfirmCancel(true)} /> : null}
+          {allowed.cancel ? <PrimaryButton title="Cancel request" variant="dangerSoft" leftIcon="close-outline" onPress={() => setConfirmCancel(true)} /> : null}
         </View>
       ) : null}
 
@@ -136,7 +136,7 @@ export default function CardRequestScreen() {
         title="Cancel this card request?"
         message={request.fundingSource === "paid"
           ? "Your payment is refunded in full automatically. It stays in your history, and you can request again later."
-          : request.fundingSource === "allowance" ? "Your free card credit is returned. It stays in your history, and you can request again later."
+          : request.fundingSource === "allowance" ? "Your free ID card credit is returned. It stays in your history, and you can request again later."
           : "It stays in your history. You can submit a new request later if you're eligible."}
         confirmLabel="Cancel request"
         isLoading={actions.cancel.isPending}

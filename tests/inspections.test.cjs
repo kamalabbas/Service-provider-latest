@@ -191,3 +191,11 @@ test("deleting or deactivating warns about open jobs only", () => {
   assert.match(account, /signed out/);
   assert.match(account, /1 open inspection request of your own/);
 });
+
+test('status text says who has to act', () => {
+  assert.equal(rules.inspectionStatusText('pending', 'provider'), 'Needs your answer');
+  assert.equal(rules.inspectionStatusText('pending', 'requester'), 'Waiting for the provider');
+  assert.equal(rules.inspectionStatusText('completed', 'requester'), 'Completed, ready to rate');
+  assert.equal(rules.inspectionStatusText('completed', 'provider'), 'Completed');
+  assert.equal(rules.inspectionStatusText('pending', null), 'Pending');
+});

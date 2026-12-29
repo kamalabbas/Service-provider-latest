@@ -72,7 +72,7 @@ export default function PriceRequestNewScreen() {
   return (
     <Screen hasHeader title="Suggest a new item" subtitle="If approved, the item is added to the price guide later; you then submit your price separately.">
       {options.length === 0 ? (
-        <Notice tone="warning" message="You need an active service listing to suggest an item for its occupation." style={styles.notice} />
+        <Notice tone="warning" message="You need an active service to suggest an item for its occupation." style={styles.notice} />
       ) : null}
       <Controller
         control={control}

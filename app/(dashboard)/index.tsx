@@ -18,9 +18,9 @@ import { useMyProfile } from "@/hooks/useProfile";
 import { useMyQuotes } from "@/hooks/useQuotes";
 import { useThemeColor } from "@/hooks/useThemeColor";
 import { useAuthStore } from "@/stores/authStore";
-import { canUseMembershipCards, canViewAnnouncements, canViewInspections, canViewQuotes, canViewServices, canViewSupport } from "@/utility/access";
+import { canUseMembershipCards, canViewAnnouncements, canViewInspections, canViewPayments, canViewQuotes, canViewServices, canViewSupport } from "@/utility/access";
 import { formatLocalTimestamp } from "@/utility/apiValues";
-import { renewalReminder } from "@/utility/paymentRules";
+import { planStatusText, renewalReminder } from "@/utility/paymentRules";
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, type ComponentProps } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -41,9 +41,9 @@ export default function HomeScreen() {
   const onPrimary = useThemeColor({}, "buttonText");
   const primary = useThemeColor({}, "primary");
 
-  // Waiting on someone: pending inspections and quotes, both sides.
-  const pendingInspections = useMyInspections({ status: "pending" });
-  const pendingQuotes = useMyQuotes({ status: "pending" });
+  // Waiting for this member's own answer: requests to their business and quotes they received.
+  const pendingInspections = useMyInspections({ side: "provider", status: "pending" });
+  const pendingQuotes = useMyQuotes({ side: "customer", status: "pending" });
   const account = usePaymentAccount();
   const reminder = renewalReminder(account.data);
   // A plan paid in Apple/Google but not yet confirmed (app closed, no signal) is re-sent here.
@@ -62,8 +62,11 @@ export default function HomeScreen() {
   // Screens in other tabs keep their list underneath, so Back works.
   const open = (href: Href) => router.push(href, { withAnchor: true });
   const firstName = profile?.firstName?.trim();
-  const inspections = (recentInspections.data ?? []).slice(0, RECENT);
-  const quotes = (recentQuotes.data ?? []).slice(0, RECENT);
+  const toAnswer = (pendingInspections.data ?? []).slice(0, RECENT);
+  const toDecide = (pendingQuotes.data ?? []).slice(0, RECENT);
+  // Not repeated further down.
+  const inspections = (recentInspections.data ?? []).filter((item) => !toAnswer.some((other) => other.id === item.id)).slice(0, RECENT);
+  const quotes = (recentQuotes.data ?? []).filter((item) => !toDecide.some((other) => other.id === item.id)).slice(0, RECENT);
   const latest = (announcements.data ?? []).slice(0, RECENT);
 
   // Tab roots switch tabs; Account screens open with the Account list underneath.
@@ -76,7 +79,8 @@ export default function HomeScreen() {
       show: canViewQuotes(user), icon: "document-text-outline", label: "Quotes", caption: "Sent and received",
       count: countText(pendingQuotes.data, !!pendingQuotes.hasNextPage), onPress: () => router.navigate("/(dashboard)/(quotes)"),
     },
-    { show: canUseMembershipCards(user, member?.userTypeCode), icon: "wallet-outline", label: "Cards", caption: "Membership cards", onPress: () => open("/(dashboard)/(menu)/cards") },
+    { show: canViewPayments(user), icon: "ribbon-outline", label: "Your plan", caption: planStatusText(account.data) ?? "Plans and prices", onPress: () => open("/(dashboard)/(menu)/billing") },
+    { show: canUseMembershipCards(user, member?.userTypeCode), icon: "id-card-outline", label: "ID cards", caption: "Membership cards for your team", onPress: () => open("/(dashboard)/(menu)/cards") },
     { show: canViewSupport(user), icon: "chatbubbles-outline", label: "Support", caption: "Talk to our team", onPress: () => open("/(dashboard)/(menu)/support") },
   ];
   const actions = allActions.filter((action) => action.show);
@@ -97,7 +101,15 @@ export default function HomeScreen() {
       {reminder ? (
         <View style={styles.section}>
           <Notice tone="warning" message={reminder} />
-          <PrimaryButton title="Open Billing" variant="secondary" size="md" leftIcon="card-outline" onPress={() => open("/(dashboard)/(menu)/billing")} style={styles.reminderButton} />
+          <PrimaryButton title="Open your plan" variant="secondary" size="md" leftIcon="ribbon-outline" onPress={() => open("/(dashboard)/(menu)/billing")} style={styles.reminderButton} />
+        </View>
+      ) : null}
+
+      {toAnswer.length || toDecide.length ? (
+        <View style={styles.section}>
+          <ThemedText type="subtitle" style={styles.needsAnswer}>Needs your answer</ThemedText>
+          {toAnswer.map((inspection) => <InspectionCard key={`inspection-${inspection.id}`} inspection={inspection} userId={user?.id} anchor />)}
+          {toDecide.map((quote) => <QuoteCard key={`quote-${quote.id}`} quote={quote} userId={user?.id} anchor />)}
         </View>
       ) : null}
 
@@ -174,6 +186,7 @@ const styles = StyleSheet.create({
   heroCaption: { opacity: 0.85 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: Spacing.md, marginBottom: Spacing.xl },
   section: { marginBottom: Spacing.xl },
+  needsAnswer: { marginBottom: Spacing.md },
   reminderButton: { marginTop: Spacing.sm },
   sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: Spacing.md },
 });

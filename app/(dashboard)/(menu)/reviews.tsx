@@ -29,7 +29,7 @@ export default function ReviewsScreen() {
     filter === "comments" ? !!review.note : filter === "high" ? review.score >= 4 : filter === "low" ? review.score <= 3 : true);
 
   return (
-    <Screen hasHeader title="Reviews" subtitle="What customers say about your work." onRefresh={refetch}>
+    <Screen hasHeader subtitle="What customers say about your work." onRefresh={refetch}>
       {isLoading ? (
         <Loader visible overlay={false} message="Loading reviews…" />
       ) : isError ? (

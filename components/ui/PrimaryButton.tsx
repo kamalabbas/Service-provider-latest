@@ -11,8 +11,8 @@ type Props = {
   onPress: () => void;
   disabled?: boolean;
   loading?: boolean;
-  /** primary: main action; secondary: tinted and outlined; ghost: tinted, no outline (minor actions); danger: destructive. */
-  variant?: "primary" | "secondary" | "ghost" | "danger";
+  /** primary: main action; secondary: tinted and outlined; ghost: tinted, no outline (minor actions); danger: confirms something destructive (in a dialog); dangerSoft: opens that dialog from a page. */
+  variant?: "primary" | "secondary" | "ghost" | "danger" | "dangerSoft";
   size?: "md" | "lg";
   leftIcon?: IconName;
   rightIcon?: IconName;
@@ -37,14 +37,17 @@ export function PrimaryButton({
   const onPrimary = useThemeColor({}, "buttonText");
   const tint = useThemeColor({}, "tint");
   const tintSurface = useThemeColor({}, "primaryLight");
+  const danger = useThemeColor({}, "danger");
   const error = useThemeColor({}, "error");
+  const errorSurface = useThemeColor({}, "errorSurface");
 
   const palette = {
     primary: { background: primary, pressed: primaryPressed, content: onPrimary, border: "transparent" },
     // Every variant has a visible fill so it reads as a button, not as text.
     secondary: { background: tintSurface, pressed: tintSurface, content: tint, border: tint },
     ghost: { background: tintSurface, pressed: tintSurface, content: tint, border: "transparent" },
-    danger: { background: error, pressed: error, content: onPrimary, border: "transparent" },
+    danger: { background: danger, pressed: danger, content: onPrimary, border: "transparent" },
+    dangerSoft: { background: errorSurface, pressed: errorSurface, content: error, border: "transparent" },
   }[variant];
   const inactive = disabled || loading;
 

@@ -1,5 +1,6 @@
 import { RelationshipCard } from "@/components/client/RelationshipCard";
 import { ThemedText } from "@/components/ThemedText";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Loader } from "@/components/ui/loader";
 import { Notice } from "@/components/ui/Notice";
 import { PrimaryButton } from "@/components/ui/PrimaryButton";
@@ -8,14 +9,15 @@ import { Spacing } from "@/constants/Theme";
 import { useMyProviders } from "@/hooks/useClients";
 import { useThemeColor } from "@/hooks/useThemeColor";
 import { useAuthStore } from "@/stores/authStore";
-import { canViewClients } from "@/utility/access";
+import { canViewClients, canViewServices } from "@/utility/access";
 import { relationshipKey } from "@/utility/clientRules";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { StyleSheet, Switch, View } from "react-native";
 
 // Guide 12: "My providers" (shown as "My traders"), the customer's view. Not affected by a provider hiding them.
 export default function ProvidersScreen() {
+  const router = useRouter();
   const user = useAuthStore((state) => state.user);
   const tint = useThemeColor({}, "tint");
   const border = useThemeColor({}, "borderColor");
@@ -34,7 +36,7 @@ export default function ProvidersScreen() {
   const list = providers.data ?? [];
 
   return (
-    <Screen hasHeader title="My traders" subtitle="Tradespeople who accepted your inspection requests.">
+    <Screen hasHeader subtitle="Tradespeople who accepted your inspection requests.">
       <View style={styles.switchRow}>
         <ThemedText style={styles.switchLabel}>Include deleted businesses</ThemedText>
         <Switch value={includeArchived} onValueChange={setIncludeArchived} trackColor={{ true: tint, false: border }} accessibilityLabel="Include deleted businesses" />
@@ -43,7 +45,8 @@ export default function ProvidersScreen() {
       {providers.isLoading ? (
         <Loader visible overlay={false} message="Loading your traders…" />
       ) : list.length === 0 ? (
-        <Notice message="No traders yet. They appear here once a tradesperson accepts your inspection request." />
+        <EmptyState icon="hammer-outline" title="No traders yet" text="Tradespeople appear here once they accept your inspection request."
+          action={canViewServices(user) ? { title: "Find a service", icon: "search-outline", onPress: () => router.navigate("/(dashboard)/(find)") } : undefined} />
       ) : (
         <>
           {list.map((relationship) => (

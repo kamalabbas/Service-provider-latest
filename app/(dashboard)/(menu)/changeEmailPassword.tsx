@@ -42,7 +42,7 @@ const emailSchema = yup.object({
 });
 
 const otpSchema = yup.object({
-  otp: yup.string().required("PIN is required"),
+  otp: yup.string().required("Enter the code from the email"),
 });
 
 const passwordSchema = yup
@@ -131,7 +131,7 @@ export default function ChangeEmailPasswordScreen() {
 
     const otp = data.otp.trim();
     if (!otp) {
-      showToast("PIN is required.", "error");
+      showToast("Enter the code from the email.", "error");
       return;
     }
 
@@ -203,9 +203,9 @@ export default function ChangeEmailPasswordScreen() {
         >
           <ThemedView style={[styles.container, { backgroundColor }]}>
             <ThemedText type="subtitle" style={styles.title}>
-              Change Email
+              Change your email
             </ThemedText>
-            <ThemedText type="callout" tone="muted" style={styles.description}>Enter your new email address and request a PIN to verify it.</ThemedText>
+            <ThemedText type="callout" tone="muted" style={styles.description}>{`${user?.email ? `You sign in with ${user.email}. ` : ""}We'll send a code to the new address to check it's yours.`}</ThemedText>
 
             <Controller
               control={emailControl}
@@ -225,16 +225,17 @@ export default function ChangeEmailPasswordScreen() {
             />
 
             <PrimaryButton
-              title={changeEmailMutation.isPending ? "Sending PIN..." : "Send PIN"}
+              title={changeEmailMutation.isPending ? "Sending code..." : otpSent ? "Send a new code" : "Send code"}
               onPress={handleSendOtp(onSendOtp)}
               disabled={!hasUserId || changeEmailMutation.isPending}
               loading={changeEmailMutation.isPending}
-              style={{ marginTop: 12 }}
+              variant={otpSent ? "secondary" : "primary"}
+              style={styles.submit}
             />
 
             {otpSent && (
-              <View style={{ marginTop: 20 }}>
-                <ThemedText type="callout" tone="muted" style={styles.description}>Enter the PIN sent to {pendingEmail}</ThemedText>
+              <View style={styles.confirm}>
+                <ThemedText type="callout" tone="muted" style={styles.description}>Enter the code we sent to {pendingEmail}. Your email changes once you confirm it.</ThemedText>
                 <Controller
                   control={otpControl}
                   name="otp"
@@ -242,7 +243,7 @@ export default function ChangeEmailPasswordScreen() {
                     <FormInput
                       label="Verification code"
                       leftIcon="keypad-outline"
-                      placeholder="Enter PIN"
+                      placeholder="Code from the email"
                       keyboardType="numeric"
                       value={field.value}
                       onChangeText={field.onChange}
@@ -252,11 +253,11 @@ export default function ChangeEmailPasswordScreen() {
                 />
 
                 <PrimaryButton
-                  title={verifyNewEmailMutation.isPending ? "Verifying..." : "Verify & Update"}
+                  title={verifyNewEmailMutation.isPending ? "Checking..." : "Confirm new email"}
                   onPress={handleVerifyOtp(onVerifyOtp)}
                   disabled={!hasUserId || verifyNewEmailMutation.isPending}
                   loading={verifyNewEmailMutation.isPending}
-                  style={{ marginTop: 12 }}
+                  style={styles.submit}
                 />
               </View>
             )}
@@ -273,7 +274,7 @@ export default function ChangeEmailPasswordScreen() {
         >
           <ThemedView style={[styles.container, { backgroundColor }]}>
             <ThemedText type="subtitle" style={styles.title}>
-              Change Password
+              Change your password
             </ThemedText>
             <ThemedText type="callout" tone="muted" style={styles.description}>Enter your current password and set a new one.</ThemedText>
 
@@ -328,11 +329,11 @@ export default function ChangeEmailPasswordScreen() {
             />
 
             <PrimaryButton
-              title={changePasswordMutation.isPending ? "Changing..." : "Change Password"}
+              title={changePasswordMutation.isPending ? "Changing..." : "Change password"}
               onPress={handleChangePassword(onChangePassword)}
               disabled={changePasswordMutation.isPending}
               loading={changePasswordMutation.isPending}
-              style={{ marginTop: 12 }}
+              style={styles.submit}
             />
           </ThemedView>
         </KeyboardAwareScrollView>
@@ -352,6 +353,8 @@ const styles = StyleSheet.create({
   description: {
     marginBottom: Spacing.xl,
   },
+  submit: { marginTop: Spacing.md },
+  confirm: { marginTop: Spacing.xl },
   tabsContainer: {
     marginHorizontal: Spacing.xl,
     marginTop: Spacing.lg,

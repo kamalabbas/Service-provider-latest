@@ -57,6 +57,21 @@ export default function DiscoveredServiceScreen() {
         </View>
       </ListSection>
 
+      {inspection ? (
+        <PrimaryButton
+          title="Request inspection"
+          style={styles.request}
+          leftIcon="clipboard-outline"
+          onPress={() => router.push({ pathname: "/(dashboard)/(inspections)/request", params: { serviceId: String(service.id) } }, { withAnchor: true })}
+        />
+      ) : <Notice
+        tone="warning"
+        style={styles.request}
+        message={service.canRequestInspection
+            ? "You don't have permission to request inspections."
+            : "You can't request an inspection for this service right now, for example because you already have an open request."}
+      />}
+
       <ServiceReviews serviceId={service.id} />
 
       <ListSection title="About">
@@ -66,28 +81,16 @@ export default function DiscoveredServiceScreen() {
         </View>
       </ListSection>
 
-      <ListSection title="Locations">
-        <ListRow icon="location-outline" title="Service area" subtitle={`${service.suburb}, ${referenceLabel(regions.data, service.regionCode)} (${service.latitude}, ${service.longitude})`} />
-        <ListRow icon="business-outline" title="Business" subtitle={`${service.businessLatitude}, ${service.businessLongitude}`} />
+      <ListSection title="Location">
+        <ListRow icon="location-outline" title="Service area" subtitle={`${service.suburb}, ${referenceLabel(regions.data, service.regionCode)}`} />
       </ListSection>
 
-      {inspection ? (
-        <PrimaryButton
-          title="Request inspection"
-          leftIcon="clipboard-outline"
-          onPress={() => router.push({ pathname: "/(dashboard)/(inspections)/request", params: { serviceId: String(service.id) } }, { withAnchor: true })}
-        />
-      ) : <Notice
-        tone="warning"
-        message={service.canRequestInspection
-            ? "You don't have permission to request inspections."
-            : "You can't request an inspection for this service right now, for example because you already have an open request."}
-      />}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  request: { marginBottom: Spacing.xl },
   rating: { flexDirection: "row", alignItems: "center", gap: Spacing.sm },
   cover: { width: "100%", aspectRatio: 4 / 3, borderRadius: Radius.lg, marginBottom: Spacing.xl },
   provider: { flexDirection: "row", alignItems: "center", gap: Spacing.md, padding: Spacing.lg },

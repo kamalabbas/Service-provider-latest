@@ -10,7 +10,7 @@ import { StyleSheet } from "react-native";
  * Stripe's return page sends the customer to service-provider://payment-return?operationId=…
  * While paying, the browser closes itself and the screen they paid from picks up the result, so
  * this route just steps back out of the way. If the app was closed while they paid, it opens
- * Billing to resume that payment instead.
+ * Your plan to resume that payment instead.
  */
 export default function PaymentReturnScreen() {
   const router = useRouter();

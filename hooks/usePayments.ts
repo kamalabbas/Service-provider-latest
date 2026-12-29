@@ -158,7 +158,7 @@ export function useStorePurchaseRecovery(trigger?: unknown) {
 export interface PaymentFlowOptions {
   /** Groups request IDs: one unresolved submission per kind, e.g. "subscription". */
   kind: string;
-  /** Shown in Billing while the operation is still processing. */
+  /** Shown in Your plan while the operation is still processing. */
   label: string;
   /** Called once when the operation succeeds or fails for good. */
   onSettled?: (operation: PaymentOperation) => void;

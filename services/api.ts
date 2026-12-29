@@ -38,7 +38,7 @@ const requestPolicies: Record<string, RequestPolicy> = {
   "/auth/credentials/changepassword": { action: "changePassword", refresh: true },
   // Guide 17: background registration; a refusal is shown in Account, not as a toast.
   "/api/notifications/installations": { refresh: true, silent: true },
-  // Backend request 7: also re-sent in the background; Billing shows its own message.
+  // Backend request 7: also re-sent in the background; Your plan shows its own message.
   "/api/payments/store-purchases": { refresh: true, silent: true },
   "/api/payments/store-checkout": { refresh: true, silent: true },
 };

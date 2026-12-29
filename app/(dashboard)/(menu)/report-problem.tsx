@@ -53,7 +53,7 @@ export default function ReportProblemScreen() {
   };
 
   return (
-    <Screen hasHeader title="Report a problem" subtitle="Tell us what went wrong so we can fix it. For help with an account or a job, contact support instead.">
+    <Screen hasHeader subtitle="Tell us what went wrong so we can fix it. For help with an account or a job, contact support instead.">
       <Notice message="Don't include passwords, codes or personal details. Obvious ones are removed before sending." style={styles.spaced} />
       <FormInput label="What were you trying to do?" value={attemptedAction} onChangeText={setAttemptedAction} maxLength={150} placeholder="e.g. Accept an inspection" />
       <FormInput label="What went wrong?" value={errorMessage} onChangeText={setErrorMessage} maxLength={2000} multiline placeholder="The message you saw, or what happened" />

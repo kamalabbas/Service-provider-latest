@@ -9,7 +9,7 @@ type ActionTileProps = {
   icon: ComponentProps<typeof Ionicons>["name"];
   label: string;
   caption?: string;
-  /** Shown as a small counter, e.g. items waiting for you. */
+  /** Shown as a small counter, e.g. items that need your answer. */
   count?: string | null;
   onPress: () => void;
 };
@@ -21,14 +21,14 @@ export function ActionTile({ icon, label, caption, count, onPress }: ActionTileP
   const border = useThemeColor({}, "separatorColor");
   const tint = useThemeColor({}, "tint");
   const tintSurface = useThemeColor({}, "primaryLight");
-  const badge = useThemeColor({}, "primary");
-  const onBadge = useThemeColor({}, "buttonText");
+  const badge = useThemeColor({}, "warningSurface");
+  const onBadge = useThemeColor({}, "warning");
 
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={count ? `${label}, ${count} waiting` : label}
+      accessibilityLabel={count ? `${label}, ${count} need your answer` : label}
       style={({ pressed }) => [styles.tile, Shadow.card, { backgroundColor: pressed ? pressedBackground : surface, borderColor: border }]}
     >
       <View style={styles.top}>

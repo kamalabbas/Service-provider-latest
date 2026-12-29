@@ -16,14 +16,15 @@ import { useMyProfile } from "@/hooks/useProfile";
 import { useToastStore } from "@/stores/toastStore";
 import { canDeactivateOwnAccount, canViewPriceCatalogue, canUseMembershipCards, canUseMyPrices, canViewAnnouncements, canViewClients, canViewMyClients, canViewEmployees, canViewInspections, canViewOwnBusiness, canViewOwnProfile, canViewPayments, canViewOwnServices, canViewSupport } from "@/utility/access";
 import { openJobsWarning } from "@/utility/inspectionRules";
-import { activeSubscription } from "@/utility/paymentRules";
+import { activeSubscription, planStatusText } from "@/utility/paymentRules";
 import { useThemeColor } from "@/hooks/useThemeColor";
 import { useAuthStore } from "@/stores/authStore";
 import { ThemePreference, useThemeStore } from "@/stores/theme";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 const THEME_OPTIONS = [
   { label: "System", value: "system" },
@@ -39,6 +40,8 @@ export default function MenuScreen() {
   const setThemePreference = useThemeStore((state) => state.setPreference);
   const surface = useThemeColor({}, "surface");
   const border = useThemeColor({}, "separatorColor");
+  const mutedText = useThemeColor({}, "textMuted");
+  const pressedBackground = useThemeColor({}, "muted");
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
@@ -46,6 +49,7 @@ export default function MenuScreen() {
   const account = usePaymentAccount();
   const paidUntil = activeSubscription(account.data?.subscription)?.paidUntilUtc;
   const { data: member, isLoading: memberLoading } = useMyMember();
+  const type = member?.userTypeCode;
   const { data: profile } = useMyProfile();
   const fullName = profile ? `${profile.firstName} ${profile.lastName}` : null;
   const deactivate = useDeactivateMyAccount();
@@ -74,144 +78,117 @@ export default function MenuScreen() {
 
   return (
     <Screen title="Account">
-      <View style={[styles.profile, Shadow.card, { backgroundColor: surface, borderColor: border }]}>
+      {/* You: the profile opens from here, not from a row further down. */}
+      <Pressable
+        onPress={canViewOwnProfile(user) ? () => router.push("/(dashboard)/(menu)/profile") : undefined}
+        disabled={!canViewOwnProfile(user)}
+        accessibilityRole={canViewOwnProfile(user) ? "button" : undefined}
+        accessibilityLabel={canViewOwnProfile(user) ? `My profile, ${fullName ?? user?.email ?? ""}` : undefined}
+        style={({ pressed }) => [styles.profile, Shadow.card, { backgroundColor: pressed ? pressedBackground : surface, borderColor: border }]}
+      >
         <Avatar name={fullName ?? user?.email} uri={profile?.pictureUrl} size={56} />
         <View style={styles.profileText}>
           <ThemedText type="headline" numberOfLines={1}>{fullName ?? user?.email ?? "Signed in"}</ThemedText>
-          {fullName ? <ThemedText type="caption" tone="muted" numberOfLines={1}>{user?.email}</ThemedText> : null}
-          <ThemedText type="caption" tone="muted">{user?.roles.length ? user.roles.join(", ") : "Member"}</ThemedText>
+          <ThemedText type="caption" tone="muted">
+            {member ? `${member.userTypeDisplayName ?? "Member"} · Membership ID ${member.membershipId}` : memberLoading ? "Loading…" : user?.roles.length ? user.roles.join(", ") : "Member"}
+          </ThemedText>
+          {canViewOwnProfile(user) ? <ThemedText type="label" tone="tint">View my profile</ThemedText> : null}
         </View>
-      </View>
+        {canViewOwnProfile(user) ? <Ionicons name="chevron-forward" size={18} color={mutedText} /> : null}
+      </Pressable>
 
-      <ListSection title="Membership">
-        {canUseMembershipCards(user, member?.userTypeCode) ? (
-          <ListRow
-            icon="wallet-outline"
-            title="Membership cards"
-            subtitle="Request, track and receive cards for you and your team"
-            onPress={() => router.push("/(dashboard)/(menu)/cards")}
-          />
-        ) : null}
-        {canViewOwnProfile(user) ? (
-          <ListRow
-            icon="person-circle-outline"
-            title="Profile"
-            subtitle="Your details, address and contact information"
-            onPress={() => router.push("/(dashboard)/(menu)/profile")}
-          />
-        ) : null}
-        <ListRow
-          icon="ribbon-outline"
-          title={member?.userTypeDisplayName ?? "Member type"}
-          subtitle={member ? `Membership ID ${member.membershipId}` : memberLoading ? "Loading…" : "Not chosen yet"}
-        />
-      </ListSection>
-
-      {canViewOwnBusiness(user, member?.userTypeCode) ? (
-        <ListSection title="Business">
-          <ListRow
-            icon="storefront-outline"
-            title="My business"
-            subtitle="Name, ABN, address and picture"
-            onPress={() => router.push("/(dashboard)/(menu)/business")}
-          />
-          {canViewOwnServices(user, member?.userTypeCode) ? (
-            <ListRow
-              icon="construct-outline"
-              title="My services"
-              subtitle="Required to appear in customer search"
-              onPress={() => router.push("/(dashboard)/(menu)/my-services")}
-            />
-          ) : null}
-          {canViewOwnServices(user, member?.userTypeCode) && canViewInspections(user) ? (
-            <ListRow
-              icon="star-outline"
-              title="Reviews"
-              subtitle="Ratings and comments from your customers"
-              onPress={() => router.push("/(dashboard)/(menu)/reviews")}
-            />
-          ) : null}
-          {canViewEmployees(user, member?.userTypeCode) ? (
-            <ListRow
-              icon="people-outline"
-              title="Employees"
-              subtitle="Workers you assign to inspections"
-              onPress={() => router.push("/(dashboard)/(menu)/employees")}
-            />
-          ) : null}
+      {canViewPayments(user) ? (
+        <ListSection title="Plan and payments">
+          <ListRow icon="ribbon-outline" title="Your plan" subtitle={planStatusText(account.data) ?? "See plans and prices"}
+            onPress={() => router.push("/(dashboard)/(menu)/billing")} />
+          <ListRow icon="card-outline" title="Payment cards" subtitle="Bank cards you pay with"
+            onPress={() => router.push("/(dashboard)/(menu)/payment-cards")} />
+          <ListRow icon="receipt-outline" title="Payment history" subtitle="Receipts, refunds and free credits"
+            onPress={() => router.push("/(dashboard)/(menu)/billing-history")} />
+          <ListRow icon="help-circle-outline" title="Where to pay" subtitle="What costs money, and where you pay it"
+            onPress={() => router.push("/(dashboard)/(menu)/where-to-pay")} />
         </ListSection>
       ) : null}
 
-      {canViewClients(user) ? (
-        <ListSection title="Relationships">
-          {canViewMyClients(user, member?.userTypeCode) ? (
-            <ListRow icon="people-circle-outline" title="My clients" subtitle="Customers your business has worked for"
-              onPress={() => router.push("/(dashboard)/(menu)/clients")} />
+      {canViewOwnBusiness(user, type) || canViewOwnServices(user, type) || canUseMembershipCards(user, type) ? (
+        <ListSection title="Business">
+          {canViewOwnBusiness(user, type) ? (
+            <ListRow icon="storefront-outline" title="My business" subtitle="Name, ABN, address and picture"
+              onPress={() => router.push("/(dashboard)/(menu)/business")} />
           ) : null}
-          <ListRow icon="storefront-outline" title="My traders" subtitle="Tradespeople who have worked for you"
-            onPress={() => router.push("/(dashboard)/(menu)/providers")} />
+          {canViewOwnServices(user, type) ? (
+            <ListRow icon="construct-outline" title="My services" subtitle="What customers find when they search"
+              onPress={() => router.push("/(dashboard)/(menu)/my-services")} />
+          ) : null}
+          {canUseMyPrices(user, type) ? (
+            <ListRow icon="pricetags-outline" title="My prices" subtitle="What you charge for common jobs"
+              onPress={() => router.push("/(dashboard)/(menu)/prices")} />
+          ) : null}
+          {canViewEmployees(user, type) ? (
+            <ListRow icon="people-outline" title="Employees" subtitle="Workers you assign to inspections"
+              onPress={() => router.push("/(dashboard)/(menu)/employees")} />
+          ) : null}
+          {canUseMembershipCards(user, type) ? (
+            <ListRow icon="id-card-outline" title="ID cards" subtitle="Printed membership cards for you and your team"
+              onPress={() => router.push("/(dashboard)/(menu)/cards")} />
+          ) : null}
+          {canViewOwnServices(user, type) && canViewInspections(user) ? (
+            <ListRow icon="star-outline" title="Reviews" subtitle="Ratings and comments from your customers"
+              onPress={() => router.push("/(dashboard)/(menu)/reviews")} />
+          ) : null}
         </ListSection>
       ) : null}
 
       {/* Everyone with access sees the shared price guide; only tradespeople have My prices. */}
-      {canViewPriceCatalogue(user) || canUseMyPrices(user, member?.userTypeCode) ? (
-        <ListSection title="Pricing">
+      {canViewClients(user) || canViewPriceCatalogue(user) ? (
+        <ListSection title="People and prices">
+          {canViewMyClients(user, type) ? (
+            <ListRow icon="people-circle-outline" title="My clients" subtitle="Customers your business has worked for"
+              onPress={() => router.push("/(dashboard)/(menu)/clients")} />
+          ) : null}
+          {canViewClients(user) ? (
+            <ListRow icon="hammer-outline" title="My traders" subtitle="Tradespeople who have worked for you"
+              onPress={() => router.push("/(dashboard)/(menu)/providers")} />
+          ) : null}
           {canViewPriceCatalogue(user) ? (
             <ListRow icon="pricetag-outline" title="Price guide" subtitle="Typical prices for common jobs"
               onPress={() => router.push("/(dashboard)/(menu)/price-guide")} />
           ) : null}
-          {canUseMyPrices(user, member?.userTypeCode) ? (
-            <ListRow icon="pricetags-outline" title="My prices" subtitle="Your price list and yearly prices"
-              onPress={() => router.push("/(dashboard)/(menu)/prices")} />
-          ) : null}
         </ListSection>
       ) : null}
-
-      {canViewPayments(user) ? (
-        <ListSection title="Billing">
-          <ListRow icon="card-outline" title="Plans & billing" subtitle="Subscription, saved cards, payments and refunds"
-            onPress={() => router.push("/(dashboard)/(menu)/billing")} />
-        </ListSection>
-      ) : null}
-
-      <ListSection title="Security">
-        <ListRow
-          icon="key-outline"
-          title="Email & password"
-          subtitle="Change your sign-in details"
-          onPress={() => router.push("/(dashboard)/(menu)/changeEmailPassword")}
-        />
-      </ListSection>
-
 
       <ListSection title="Settings">
-        <ListRow icon="notifications-outline" title="Notifications" subtitle="Push alerts on this phone and live updates"
+        <ListRow icon="key-outline" title="Email and password" subtitle={user?.email ? `You sign in with ${user.email}` : "How you sign in"}
+          onPress={() => router.push("/(dashboard)/(menu)/changeEmailPassword")} />
+        <ListRow icon="notifications-outline" title="Notifications" subtitle="Alerts on this phone"
           onPress={() => router.push("/(dashboard)/(menu)/notifications")} />
-      </ListSection>
-
-      <ListSection title="Appearance">
         <View style={styles.appearance}>
+          <ThemedText type="defaultSemiBold">Appearance</ThemedText>
           <SegmentedControl options={THEME_OPTIONS} value={themePreference} onChange={setThemePreference} />
         </View>
       </ListSection>
 
       <ListSection title="Help">
-        {canViewAnnouncements(user) ? (
-          <ListRow icon="megaphone-outline" title="Announcements" subtitle="News and updates from the team"
-            onPress={() => router.push("/(dashboard)/(menu)/announcements")} />
-        ) : null}
         {canViewSupport(user) ? (
-          <ListRow icon="chatbubbles-outline" title="Support" subtitle="Talk to our team about your account"
+          <ListRow icon="chatbubbles-outline" title="Support" subtitle="Ask our team a question"
             onPress={() => router.push("/(dashboard)/(menu)/support")} />
         ) : null}
         <ListRow icon="bug-outline" title="Report a problem" subtitle="Tell us about an error in the app"
           onPress={() => router.push("/(dashboard)/(menu)/report-problem")} />
+        {canViewAnnouncements(user) ? (
+          <ListRow icon="megaphone-outline" title="Announcements" subtitle="News from our team"
+            onPress={() => router.push("/(dashboard)/(menu)/announcements")} />
+        ) : null}
       </ListSection>
 
-      <ListSection title="Account">
-        <ListRow icon="log-out-outline" title="Log out" destructive onPress={() => setConfirmLogout(true)} />
+      <ListSection>
+        <ListRow icon="log-out-outline" title="Log out" onPress={() => setConfirmLogout(true)} />
+      </ListSection>
+
+      {/* Apart from Log out, so neither is tapped by mistake. */}
+      <ListSection title="Close your account">
         {canDeactivateOwnAccount(user) ? (
-          <ListRow icon="person-remove-outline" title="Deactivate account" destructive onPress={() => setConfirmDeactivate(true)} />
+          <ListRow icon="person-remove-outline" title="Deactivate account" subtitle="Stops your access and keeps your data" destructive onPress={() => setConfirmDeactivate(true)} />
         ) : null}
         <DeleteAccountRow />
       </ListSection>
@@ -237,7 +214,7 @@ export default function MenuScreen() {
         icon="person-remove-outline"
         tone="danger"
         title="Deactivate your account?"
-        message="You'll be signed out on every device and can't sign in again. Your data is kept, not deleted; to have it deleted, use Delete account and data instead. Only an administrator can reactivate your account."
+        message="You'll be signed out on every device and can't sign in again. Your data is kept, not deleted; to have it deleted, use Delete account and data instead. Only our team can reactivate your account."
         confirmLabel="Deactivate"
         customContent={
           <>
@@ -266,6 +243,6 @@ const styles = StyleSheet.create({
   },
   profileText: { flex: 1, gap: Spacing.xxs },
   planNote: { marginBottom: Spacing.md },
-  appearance: { padding: Spacing.md },
+  appearance: { padding: Spacing.lg, gap: Spacing.md },
   version: { textAlign: "center", marginTop: Spacing.sm },
 });

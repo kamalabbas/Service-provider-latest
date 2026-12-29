@@ -34,7 +34,7 @@ export default function PricesScreen() {
   const canWrite = canWriteProviderPrices(user, userTypeCode) && !!business.data;
 
   return (
-    <Screen hasHeader title="My prices" subtitle={`What your business charges for price-guide items. Save a draft, then confirm it. A confirmed price is fixed for ${thisYear}.`}>
+    <Screen hasHeader subtitle={`What your business charges for price-guide items. Save a draft, then confirm it. A confirmed price is fixed for ${thisYear}.`}>
       <View style={styles.actions}>
         {canWrite ? <PrimaryButton title="Add a price" leftIcon="add-circle-outline" onPress={() => router.push("/(dashboard)/(menu)/price-submit")} /> : null}
         <PrimaryButton title="Suggest a new item" variant="secondary" leftIcon="bulb-outline" onPress={() => router.push("/(dashboard)/(menu)/price-requests")} />

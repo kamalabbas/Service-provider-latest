@@ -1,5 +1,6 @@
 import { ThemedText } from "@/components/ThemedText";
 import { ListRow, ListSection } from "@/components/ui/ListSection";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Loader } from "@/components/ui/loader";
 import { Notice } from "@/components/ui/Notice";
 import { PrimaryButton } from "@/components/ui/PrimaryButton";
@@ -46,7 +47,7 @@ export default function SupportTicketsScreen() {
   const list = tickets.data ?? [];
 
   return (
-    <Screen hasHeader title="Support" subtitle="Ask our team for help. Replies appear here.">
+    <Screen hasHeader subtitle="Ask our team for help. Replies appear here.">
       {canCreateSupportTickets(user) ? (
         <PrimaryButton title="New conversation" leftIcon="add-circle-outline" onPress={() => router.push(routes.create)} style={styles.spaced} />
       ) : null}
@@ -55,7 +56,7 @@ export default function SupportTicketsScreen() {
       {tickets.isLoading ? (
         <Loader visible overlay={false} message="Loading conversations…" />
       ) : list.length === 0 ? (
-        <Notice message={filter === "all" ? "No conversations yet." : "No conversations with this status."} />
+        <EmptyState icon="chatbubbles-outline" title={filter === "all" ? "No conversations yet" : "No conversations with this status"} text={filter === "all" ? "Start one and our team will reply here." : undefined} />
       ) : (
         <>
           <ListSection>

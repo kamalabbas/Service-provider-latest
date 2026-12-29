@@ -32,12 +32,12 @@ export const Toast: React.FC<ToastProps> = ({ message, type = 'error', visible, 
   const accent = {
     success: useThemeColor({}, 'success'),
     error: useThemeColor({}, 'error'),
-    info: tint,
+    info: useThemeColor({}, 'info'),
   }[type];
   const accentSurface = {
     success: useThemeColor({}, 'successSurface'),
     error: useThemeColor({}, 'errorSurface'),
-    info: useThemeColor({}, 'primaryLight'),
+    info: useThemeColor({}, 'infoSurface'),
   }[type];
 
   // Created once per mount (state initialisers, so render never reads a ref).

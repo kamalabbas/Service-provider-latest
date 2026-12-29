@@ -39,6 +39,7 @@ npx expo export --platform android --output-dir <scratch dir>
 | Push and live updates (SignalR), event → query refetch, push-tap links | `services/pushNotifications.ts`, `services/liveNotifications.ts`, `utility/liveEvents.ts` |
 | Payments (guides 21/22): Stripe hosted pages, operation polling, request-ID reuse | `services/paymentService.ts`, `services/paymentFlow.ts`, `hooks/usePayments.ts` (`usePaymentFlow`), `utility/paymentRules.ts` |
 | Yearly plans through Apple / Google (expo-iap, backend request 7): buy, confirm, finish, re-send unfinished | `services/storePurchases.ts`, `useStorePrices` / `useStorePurchaseRecovery` in `hooks/usePayments.ts` |
+| Where members pay: Your plan (`billing.tsx`), Payment cards, Payment history, Where to pay. "ID cards" (`cards.tsx`) are printed membership cards; "payment cards" are bank cards | `app/(dashboard)/(menu)/`, status line `planStatusText` in `utility/paymentRules.ts` |
 | Account deletion page (handoff 30; production needs `EXPO_PUBLIC_ACCOUNT_DELETION_URL`) | `utility/accountDeletion.ts`, `components/account/DeleteAccountRow.tsx` |
 | Signed-in identity from JWT claims | `utility/accessToken.ts`, `interfaces/user.interface.ts` |
 | Permissions | `utility/permissions.ts`; per-guide gates in `utility/access.ts` |

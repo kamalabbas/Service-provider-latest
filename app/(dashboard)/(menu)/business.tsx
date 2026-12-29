@@ -22,7 +22,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 const ARCHIVE_EFFECTS =
-  "Your service listings and employees are deleted, accepted worker assignments may be cleared, and related employee card requests and cards are cancelled. " +
+  "Your services and employees are deleted, accepted worker assignments may be cleared, and related employee card requests and cards are cancelled. " +
   "Price contributions stop and pending quotes for this business can no longer be accepted. Clients, inspections, quotes and history stay with this business. " +
   "You can create a new business later, but it won't inherit the old roster or clients.";
 
@@ -51,7 +51,7 @@ export default function BusinessScreen() {
 
   if (!business) {
     return (
-      <Screen hasHeader title="My business" subtitle="Add your business so customers can find your services.">
+      <Screen hasHeader subtitle="Add your business so customers can find your services.">
         <Notice message="You don't have an active business yet." style={styles.notice} />
         {canManage ? (
           <PrimaryButton title="Add your business" leftIcon="add-circle-outline" onPress={() => router.push("/(dashboard)/(menu)/business-edit")} />
@@ -98,7 +98,6 @@ export default function BusinessScreen() {
 
       <ListSection title="Location">
         <ListRow icon="location-outline" title="Address" subtitle={address} />
-        <ListRow icon="navigate-outline" title="Coordinates" subtitle={`${business.latitude}, ${business.longitude}`} />
       </ListSection>
 
       <View style={styles.actions}>
@@ -108,7 +107,7 @@ export default function BusinessScreen() {
           <ThemedText type="footnote" tone="muted" style={styles.readOnly}>You can view this business but not change it.</ThemedText>
         )}
         {canArchiveOwnBusiness(user, userTypeCode) ? (
-          <PrimaryButton title="Delete business" variant="danger" leftIcon="trash-outline" onPress={() => setConfirmArchive(true)} />
+          <PrimaryButton title="Delete business" variant="dangerSoft" leftIcon="trash-outline" onPress={() => setConfirmArchive(true)} />
         ) : null}
       </View>
 

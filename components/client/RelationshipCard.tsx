@@ -2,10 +2,11 @@ import { ThemedText } from "@/components/ThemedText";
 import { Radius, Shadow, Spacing } from "@/constants/Theme";
 import { useThemeColor } from "@/hooks/useThemeColor";
 import { ClientRelationship } from "@/interfaces/client.interface";
+import { callPhone } from "@/services/contactLinks";
 import { clientMembershipText, inspectionCountText } from "@/utility/clientRules";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { PropsWithChildren } from "react";
-import { Linking, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 const date = (value: string) => new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" }).format(new Date(value));
 
@@ -39,7 +40,7 @@ export function RelationshipCard({ relationship, perspective, children }: Relati
 
       {perspective === "client" ? (
         <Pressable
-          onPress={() => Linking.openURL(`tel:${relationship.clientMobilePhone.replace(/[^\d+]/g, "")}`)}
+          onPress={() => void callPhone(relationship.clientMobilePhone)}
           accessibilityRole="link"
           accessibilityLabel={`Call ${relationship.clientName}`}
           style={styles.phone}

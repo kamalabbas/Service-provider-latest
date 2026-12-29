@@ -10,10 +10,11 @@ import { Spacing } from "@/constants/Theme";
 import { useInspection, useInspectionActions } from "@/hooks/useInspections";
 import { useBlockingQuote } from "@/hooks/useQuotes";
 import { useReferenceChoices } from "@/hooks/useReferenceChoices";
+import { callPhone, openMap } from "@/services/contactLinks";
 import { useAuthStore } from "@/stores/authStore";
 import { useToastStore } from "@/stores/toastStore";
 import { formatLocalTimestamp } from "@/utility/apiValues";
-import { STATUS_LABELS, inspectionActions, inspectionRole, lateCancelNote } from "@/utility/inspectionRules";
+import { STATUS_LABELS, inspectionActions, inspectionRole, inspectionStatusText, lateCancelNote } from "@/utility/inspectionRules";
 import { REFUND_STATUS_LABELS, formatMinor } from "@/utility/paymentRules";
 import { canIssueQuoteFor } from "@/utility/quoteRules";
 import { referenceLabel } from "@/utility/referenceOptions";
@@ -43,12 +44,34 @@ export default function InspectionScreen() {
   const allowed = inspectionActions(inspection, user);
   const done = (message: string) => ({ onSuccess: () => showToast(message, "success") });
   const address = inspection.visitAddress;
+  const visitAddress = `${address.streetAddress}, ${address.suburb} ${referenceLabel(regions.data, address.regionCode)} ${address.postalCode}`;
   const worker = inspection.assignedEmployee;
   const review = toReviews([inspection])[0];
 
   return (
-    <Screen hasHeader title={inspection.serviceTitle} subtitle={`${STATUS_LABELS[inspection.status] ?? inspection.status}${inspection.isHidden ? " · hidden from your list" : ""}`}>
+    <Screen hasHeader title={inspection.serviceTitle} subtitle={`${inspectionStatusText(inspection.status, role)}${inspection.isHidden ? " · hidden from your list" : ""}`}>
       {allowed.accept ? <AcceptPanel inspection={inspection} mutation={actions.accept} /> : null}
+      {allowed.reject ? <PrimaryButton title="Reject request" variant="dangerSoft" leftIcon="close-circle-outline" onPress={() => setPrompt("reject")} style={styles.next} /> : null}
+      {canQuote ? (
+        <View style={styles.next}>
+          {sentQuote.quote ? (
+            <PrimaryButton
+              title={sentQuote.quote.status === "accepted" ? "View accepted quote" : "View sent quote"}
+              leftIcon="document-text-outline"
+              onPress={() => router.push({ pathname: "/(dashboard)/(quotes)/[id]", params: { id: String(sentQuote.quote!.id) } }, { withAnchor: true })}
+            />
+          ) : (
+            <PrimaryButton
+              title="Send a quote"
+              leftIcon="document-text-outline"
+              // If the check fails the server still refuses a second quote.
+              loading={!sentQuote.ready && !sentQuote.failed}
+              disabled={!sentQuote.ready && !sentQuote.failed}
+              onPress={() => router.push({ pathname: "/(dashboard)/(quotes)/new", params: { inspectionId: String(inspection.id) } }, { withAnchor: true })}
+            />
+          )}
+        </View>
+      ) : null}
       {allowed.issueCode ? <CompletionCodePanel inspectionId={inspection.id} mutation={actions.issueCode} /> : null}
       {allowed.complete ? <CompletePanel inspectionId={inspection.id} mutation={actions.complete} /> : null}
       {allowed.assignWorker ? <WorkerPanel key={worker?.id ?? "none"} inspection={inspection} mutation={actions.assignWorker} /> : null}
@@ -82,7 +105,7 @@ export default function InspectionScreen() {
       {lateCancelNote(inspection) && role !== null ? <Notice message={lateCancelNote(inspection)!} style={styles.notice} /> : null}
 
       <ListSection title="Visit">
-        <ListRow icon="home-outline" title="Address" subtitle={`${address.streetAddress}, ${address.suburb} ${referenceLabel(regions.data, address.regionCode)} ${address.postalCode}`} />
+        <ListRow icon="home-outline" title={role === "provider" ? "Open address in maps" : "Address"} subtitle={visitAddress} onPress={role === "provider" ? () => void openMap(visitAddress) : undefined} />
         {inspection.requestNote ? <ListRow icon="chatbox-outline" title="Note" subtitle={inspection.requestNote} /> : null}
       </ListSection>
 
@@ -90,7 +113,7 @@ export default function InspectionScreen() {
         {role === "provider" ? (
           <>
             <ListRow icon="person-circle-outline" title={inspection.requesterName} subtitle={`Membership ID ${inspection.requesterMembershipId}`} />
-            <ListRow icon="call-outline" title="Mobile" subtitle={inspection.requesterMobilePhone} />
+            {inspection.requesterMobilePhone ? <ListRow icon="call-outline" title="Call the customer" subtitle={inspection.requesterMobilePhone} onPress={() => void callPhone(inspection.requesterMobilePhone)} /> : null}
           </>
         ) : (
           <ListRow icon="business-outline" title={inspection.businessName} subtitle={`${inspection.providerName} · Membership ID ${inspection.providerMembershipId}`} />
@@ -132,24 +155,7 @@ export default function InspectionScreen() {
       ) : null}
 
       <View style={styles.actions}>
-        {canQuote && sentQuote.quote ? (
-          <PrimaryButton
-            title={sentQuote.quote.status === "accepted" ? "View accepted quote" : "View sent quote"}
-            leftIcon="document-text-outline"
-            onPress={() => router.push({ pathname: "/(dashboard)/(quotes)/[id]", params: { id: String(sentQuote.quote!.id) } }, { withAnchor: true })}
-          />
-        ) : canQuote ? (
-          <PrimaryButton
-            title="Send a quote"
-            leftIcon="document-text-outline"
-            // If the check fails the server still refuses a second quote.
-            loading={!sentQuote.ready && !sentQuote.failed}
-            disabled={!sentQuote.ready && !sentQuote.failed}
-            onPress={() => router.push({ pathname: "/(dashboard)/(quotes)/new", params: { inspectionId: String(inspection.id) } }, { withAnchor: true })}
-          />
-        ) : null}
-        {allowed.reject ? <PrimaryButton title="Reject request" variant="danger" leftIcon="close-circle-outline" onPress={() => setPrompt("reject")} /> : null}
-        {allowed.cancel ? <PrimaryButton title="Cancel request" variant="danger" leftIcon="close-outline" onPress={() => setPrompt("cancel")} /> : null}
+        {allowed.cancel ? <PrimaryButton title="Cancel request" variant="dangerSoft" leftIcon="close-outline" onPress={() => setPrompt("cancel")} /> : null}
         {allowed.hide ? (
           <PrimaryButton title="Hide from my list" variant="ghost" leftIcon="eye-off-outline" loading={actions.setHidden.isPending}
             onPress={() => actions.setHidden.mutate(true, done("Hidden from your list. The other party still sees it."))} />
@@ -180,6 +186,7 @@ export default function InspectionScreen() {
 }
 
 const styles = StyleSheet.create({
+  next: { marginBottom: Spacing.xl },
   actions: { gap: Spacing.md, marginBottom: Spacing.lg },
   notice: { marginBottom: Spacing.lg },
   reviewTitle: { marginBottom: Spacing.sm, marginLeft: Spacing.lg },

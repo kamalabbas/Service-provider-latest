@@ -53,9 +53,9 @@ export default function NewCardRequestScreen() {
   const standing = useCardStanding();
   const [employeeId, setEmployeeId] = useState(params.employeeId ?? "");
   const [consent, setConsent] = useState(false);
-  const muted = useThemeColor({}, "muted");
+  const highlight = useThemeColor({}, "primaryLight");
 
-  const flow = usePaymentFlow({ kind: "card-request", label: "Membership card" });
+  const flow = usePaymentFlow({ kind: "card-request", label: "ID card" });
 
   // A card payment left open (e.g. Stripe closed, or the app restarted) blocks a second one on the
   // server, so pick it up here: finish it, or cancel it, instead of a confusing conflict error.
@@ -113,7 +113,7 @@ export default function NewCardRequestScreen() {
       return (
         <Screen hasHeader title="Replacement card">
           <Notice tone="info" style={styles.spaced} message={block ? REPLACEMENT_BLOCK_TEXT[block] : "This card can't be replaced for this reason right now."} />
-          <PrimaryButton title="Go to Membership cards" variant="secondary" onPress={() => router.replace("/(dashboard)/(menu)/cards")} />
+          <PrimaryButton title="Go to ID cards" variant="secondary" onPress={() => router.replace("/(dashboard)/(menu)/cards")} />
         </Screen>
       );
     }
@@ -124,15 +124,15 @@ export default function NewCardRequestScreen() {
   // Not once a payment has started: its own request would otherwise hide the result.
   if (!replacing && !isEmployee && !flow.operationId && !flow.submitting && !needsNewCard(null)) {
     return (
-      <Screen hasHeader title="My membership card">
+      <Screen hasHeader title="My ID card">
         <Notice tone="info" style={styles.spaced} message={ownCard
-          ? "You already have a membership card. If it's lost, stolen or expiring, request a replacement from the card."
-          : "You already have a card request in progress. You can follow it under Membership cards."} />
+          ? "You already have an ID card. If it's lost, stolen or expiring, request a replacement from the card."
+          : "You already have a card request in progress. You can follow it under ID cards."} />
         {ownCard ? (
-          <PrimaryButton title="Open my card" leftIcon="card-outline"
+          <PrimaryButton title="Open my ID card" leftIcon="id-card-outline"
             onPress={() => router.replace({ pathname: "/(dashboard)/(menu)/card", params: { id: String(ownCard.id) } })} />
         ) : (
-          <PrimaryButton title="Back to Membership cards" variant="secondary" onPress={() => router.back()} />
+          <PrimaryButton title="Back to ID cards" variant="secondary" onPress={() => router.back()} />
         )}
       </Screen>
     );
@@ -170,10 +170,10 @@ export default function NewCardRequestScreen() {
   };
 
   const operation = flow.operation;
-  const title = replacing ? "Replacement card" : isEmployee ? "Employee card" : "My membership card";
+  const title = replacing ? "Replacement card" : isEmployee ? "Employee card" : "My ID card";
 
   return (
-    <Screen hasHeader title={title} subtitle="An administrator reviews each request before the card is made and sent.">
+    <Screen hasHeader title={title} subtitle="Our team reviews each request before the card is made and sent.">
       {flow.operationId || flow.submitting ? (
         <PaymentStatusPanel
           operation={operation}
@@ -198,7 +198,7 @@ export default function NewCardRequestScreen() {
           <ListSection title="Card for">
             {replacing ? (
               <>
-                <ListRow icon="card-outline" title={previous.data!.subjectName} subtitle={`Replacing card ${previous.data!.cardNumber}`} />
+                <ListRow icon="id-card-outline" title={previous.data!.subjectName} subtitle={`Replacing card ${previous.data!.cardNumber}`} />
                 <ListRow icon="refresh-outline" title={REPLACEMENT_LABELS[reason!]} subtitle={REPLACEMENT_EFFECTS[reason!]} />
               </>
             ) : isEmployee ? (
@@ -207,7 +207,7 @@ export default function NewCardRequestScreen() {
                   <>
                     <Notice message={activeEmployees.length === 0
                       ? "You have no active employees yet. Add one first, then request their card."
-                      : "There's no employee who needs a new card: each one already has a card or a request in progress. To request a card for someone else, add them as an employee first. To replace a card, open it under Membership cards."} />
+                      : "There's no employee who needs a new card: each one already has a card or a request in progress. To request a card for someone else, add them as an employee first. To replace a card, open it under ID cards."} />
                     <PrimaryButton title="Add an employee" leftIcon="person-add-outline" onPress={() => router.push("/(dashboard)/(menu)/employee-edit")} />
                   </>
                 ) : (
@@ -226,14 +226,14 @@ export default function NewCardRequestScreen() {
               <ListRow icon="person-outline" title="You" subtitle={member.data?.membershipId ? `Membership ID ${member.data.membershipId}` : undefined} />
             )}
           </ListSection>
-          {blocked ? <Notice tone="warning" message="This card already exists or has a request in progress. To replace a card, open it under Membership cards." style={styles.spaced} /> : null}
+          {blocked ? <Notice tone="warning" message="This card already exists or has a request in progress. To replace a card, open it under ID cards." style={styles.spaced} /> : null}
 
-          <View style={[styles.cost, { backgroundColor: muted }]}>
+          <View style={[styles.cost, { backgroundColor: highlight }]}>
             <ThemedText type="label" tone="muted">COST</ThemedText>
             {free ? (
               <>
                 <ThemedText type="title">Free</ThemedText>
-                <ThemedText type="callout" tone="muted">{`Uses 1 of your ${allowance.available} free card credit${allowance.available === 1 ? "" : "s"}. No card needed.`}</ThemedText>
+                <ThemedText type="callout" tone="muted">{`Uses 1 of your ${allowance.available} free ID card credit${allowance.available === 1 ? "" : "s"}. Nothing to pay.`}</ThemedText>
               </>
             ) : fee != null ? (
               <>
@@ -248,13 +248,13 @@ export default function NewCardRequestScreen() {
           <ThemedText type="label" tone="muted" style={styles.label}>DELIVERY ADDRESS</ThemedText>
           <DeliveryAddressForm
             initial={initialAddress}
-            submitLabel={free ? "Request card" : "Continue to payment"}
-            submitIcon={free ? "card-outline" : "lock-closed-outline"}
+            submitLabel={free ? "Request ID card" : "Continue to payment"}
+            submitIcon={free ? "id-card-outline" : "lock-closed-outline"}
             isSaving={flow.submitting || flow.polling}
             disabled={!ready}
             footer={needsConsent && fee != null ? (
               <ConsentCheck checked={consent} onChange={setConsent}
-                label={`I agree to pay ${formatMinor(fee)} for this card. I'll enter my card details on Stripe's secure page.`} />
+                label={`I agree to pay ${formatMinor(fee)} for this ID card. I'll enter my bank card details on Stripe's secure page.`} />
             ) : null}
             onSave={submit}
           />

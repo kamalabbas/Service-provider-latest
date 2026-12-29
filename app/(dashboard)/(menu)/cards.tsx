@@ -53,7 +53,7 @@ export default function MembershipCardsScreen() {
 
   if (member.isLoading) return <Screen hasHeader><Loader visible overlay={false} message="Loading…" /></Screen>;
   if (!canUseMembershipCards(user, userTypeCode)) {
-    return <Screen hasHeader><Notice message="Membership cards are for tradespeople." /></Screen>;
+    return <Screen hasHeader><Notice message="ID cards are for tradespeople." /></Screen>;
   }
 
   const cardList = cards.data ?? [];
@@ -70,12 +70,12 @@ export default function MembershipCardsScreen() {
     !currentCardFor(standing.cards, { employeeId: employee.id }) && !hasOpenCardRequest(standing.requests, { employeeId: employee.id }));
 
   return (
-    <Screen hasHeader title="Membership cards" subtitle="Request a physical card for yourself or an employee. An administrator reviews each request.">
+    <Screen hasHeader subtitle="Printed membership cards for you and your employees. Our team reviews each request.">
       <View style={styles.actions}>
-        {showPersonal ? <PrimaryButton title="Request my card" leftIcon="card-outline" disabled={paused}
+        {showPersonal ? <PrimaryButton title="Request my ID card" leftIcon="id-card-outline" disabled={paused}
           onPress={() => router.push({ pathname: "/(dashboard)/(menu)/card-request-new", params: { kind: "personal" } })} /> : null}
-        {showOwnCard ? <PrimaryButton title={canReplace ? "Replace my card" : "View my card"} variant="secondary"
-          leftIcon={canReplace ? "refresh-outline" : "card-outline"}
+        {showOwnCard ? <PrimaryButton title={canReplace ? "Replace my ID card" : "View my ID card"} variant="secondary"
+          leftIcon={canReplace ? "refresh-outline" : "id-card-outline"}
           onPress={() => router.push({ pathname: "/(dashboard)/(menu)/card", params: { id: String(ownCard!.id) } })} /> : null}
         {canEmployee && employeesNeedingCard.length > 0 ? (
           <PrimaryButton title="Request for an employee" variant="secondary" leftIcon="people-outline" disabled={paused}
@@ -95,19 +95,19 @@ export default function MembershipCardsScreen() {
       {allowances.data && !paused ? (
         <Notice
           message={allowances.data.available > 0
-            ? `You have ${allowances.data.available} free card credit${allowances.data.available === 1 ? "" : "s"}; your next request uses one.`
-            : allowances.data.cardFeeMinor != null ? `Each card costs ${formatMinor(allowances.data.cardFeeMinor)}, delivery included.` : "The card fee isn't set yet."}
+            ? `You have ${allowances.data.available} free ID card credit${allowances.data.available === 1 ? "" : "s"}; your next request uses one.`
+            : allowances.data.cardFeeMinor != null ? `Each ID card costs ${formatMinor(allowances.data.cardFeeMinor)}, delivery included.` : "The ID card fee isn't set yet."}
           style={styles.spaced}
         />
       ) : null}
 
       {canViewCards(user) ? (
         <>
-          <ThemedText type="label" tone="muted" style={styles.label}>YOUR CARDS</ThemedText>
+          <ThemedText type="label" tone="muted" style={styles.label}>YOUR ID CARDS</ThemedText>
           {cards.isLoading ? (
             <Loader visible overlay={false} message="Loading cards…" />
           ) : cardList.length === 0 ? (
-            <Notice message="No cards yet. A card appears here once it's made after your request is approved." style={styles.spaced} />
+            <Notice message="No ID cards yet. One appears here once it's made after your request is approved." style={styles.spaced} />
           ) : (
             <>
               {cardList.map((card) => {
@@ -115,11 +115,11 @@ export default function MembershipCardsScreen() {
                 return (
                   <RecordCard
                     key={card.id}
-                    icon={card.subjectType === "employee" ? "people-outline" : "card-outline"}
+                    icon={card.subjectType === "employee" ? "people-outline" : "id-card-outline"}
                     title={card.subjectName}
                     status={{ label: summary.title, tone: summary.tone }}
                     details={[
-                      { icon: "card-outline", text: `Card ${card.cardNumber}` },
+                      { icon: "id-card-outline", text: `Card ${card.cardNumber}` },
                       { icon: "cube-outline", text: CARD_STATUS_LABELS[card.status] ?? card.status },
                       { icon: "hourglass-outline", text: `Expires ${formatLocalTimestamp(card.expiresAtUtc)}` },
                     ]}
@@ -143,14 +143,14 @@ export default function MembershipCardsScreen() {
           {requests.isLoading ? (
             <Loader visible overlay={false} message="Loading card requests…" />
           ) : requestList.length === 0 ? (
-            <Notice message="No card requests yet." />
+            <Notice message="No requests yet." />
           ) : (
             <>
               <ListSection>
                 {requestList.map((request) => (
                   <ListRow
                     key={request.id}
-                    icon={request.subjectType === "employee" ? "people-outline" : "card-outline"}
+                    icon={request.subjectType === "employee" ? "people-outline" : "id-card-outline"}
                     title={request.subjectName}
                     subtitle={`${CARD_REQUEST_STATUS_LABELS[request.status] ?? request.status} · ${formatLocalTimestamp(request.createdAtUtc)}`}
                     onPress={() => router.push({ pathname: "/(dashboard)/(menu)/card-request", params: { id: String(request.id) } })}

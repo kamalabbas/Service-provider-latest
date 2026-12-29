@@ -12,10 +12,10 @@ type SegmentedControlProps<T extends string> = {
 };
 
 export function SegmentedControl<T extends string>({ options, value, onChange, style }: SegmentedControlProps<T>) {
-  const track = useThemeColor({}, "muted");
+  const track = useThemeColor({}, "track");
   const border = useThemeColor({}, "separatorColor");
   const selectedBackground = useThemeColor({}, "surface");
-  const text = useThemeColor({}, "text");
+  const text = useThemeColor({}, "tint");
   const muted = useThemeColor({}, "textMuted");
 
   return (
@@ -49,7 +49,7 @@ const styles = StyleSheet.create({
   },
   segment: {
     flex: 1,
-    minHeight: 36,
+    minHeight: 44,
     borderRadius: Radius.sm,
     alignItems: "center",
     justifyContent: "center",

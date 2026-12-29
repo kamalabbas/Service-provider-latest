@@ -2,6 +2,7 @@ import { FormInput } from "@/components/form/FormInput";
 import { LocationPicker } from "@/components/form/LocationPicker";
 import { SelectInput } from "@/components/form/SelectInput";
 import { ThemedText } from "@/components/ThemedText";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { ListRow, ListSection } from "@/components/ui/ListSection";
 import { Loader } from "@/components/ui/loader";
 import { Notice } from "@/components/ui/Notice";
@@ -35,6 +36,8 @@ export default function FindServicesScreen() {
   const [occupation, setOccupation] = useState(ANY);
   const [membershipId, setMembershipId] = useState("");
   const [filters, setFilters] = useState<ServiceSearchFilters | null>(null);
+  // Once a search has run the form folds away, so the results are at the top.
+  const [editing, setEditing] = useState(false);
   const search = useServiceSearch(filters);
 
   // Listings change elsewhere; refresh results when returning to this tab.
@@ -49,6 +52,7 @@ export default function FindServicesScreen() {
 
   const runSearch = (at: Coordinates | null = point) => {
     if (!at) return;
+    setEditing(false);
     setFilters({
       latitude: at.latitude,
       longitude: at.longitude,
@@ -59,56 +63,66 @@ export default function FindServicesScreen() {
 
   const ownBusiness = business.data;
   const results = search.data ?? [];
+  const showForm = filters === null || editing;
+  const occupationName = filters?.occupationCode ? referenceOptions(occupations.data).find((option) => option.value === filters.occupationCode)?.label ?? filters.occupationCode : "Any occupation";
 
   return (
     <Screen title="Find services" subtitle="Search for providers near a location.">
-      {canViewPriceCatalogue(user) ? (
-        <PrimaryButton title="Price guide" variant="ghost" size="md" leftIcon="pricetags-outline"
-          onPress={() => router.push("/(dashboard)/(find)/price-guide")} style={styles.spaced} />
-      ) : null}
-      <ListSection title="Location">
-        <View style={styles.form}>
-          <LocationPicker
-            value={point}
-            locateOnMount
-            onChange={(next) => {
-              setPoint(next);
-              // The first location found searches straight away; later moves wait for Search.
-              if (!filters) runSearch(next);
-            }}
-          />
-          {ownBusiness ? (
-            <PrimaryButton
-              title="Use my business location"
-              variant="ghost"
-              size="md"
-              leftIcon="business-outline"
-              onPress={() => setPoint({ latitude: ownBusiness.latitude, longitude: ownBusiness.longitude })}
-              style={styles.spaced}
-            />
-          ) : null}
-        </View>
-      </ListSection>
+      {showForm ? (
+        <>
+          <ListSection title="Location">
+            <View style={styles.form}>
+              <LocationPicker
+                value={point}
+                locateOnMount
+                onChange={(next) => {
+                  setPoint(next);
+                  // The first location searches straight away, unless filters are being filled in.
+                  if (!filters && !occupation && !membershipId.trim()) runSearch(next);
+                }}
+              />
+              {ownBusiness ? (
+                <PrimaryButton
+                  title="Use my business location"
+                  variant="ghost"
+                  size="md"
+                  leftIcon="business-outline"
+                  onPress={() => setPoint({ latitude: ownBusiness.latitude, longitude: ownBusiness.longitude })}
+                  style={styles.spaced}
+                />
+              ) : null}
+            </View>
+          </ListSection>
 
-      <ListSection title="Filters (optional)">
-        <View style={styles.form}>
-          <SelectInput
-            label="Occupation"
-            value={occupation}
-            onChange={setOccupation}
-            options={[{ label: "Any occupation", value: ANY }, ...referenceOptions(occupations.data)]}
-            loading={occupations.isLoading}
-          />
-          <FormInput label="Membership ID" value={membershipId} onChangeText={setMembershipId} autoCapitalize="characters" placeholder="e.g. T100000" />
-        </View>
-      </ListSection>
+          <ListSection title="Filters (optional)">
+            <View style={styles.form}>
+              <SelectInput
+                label="Occupation"
+                value={occupation}
+                onChange={setOccupation}
+                options={[{ label: "Any occupation", value: ANY }, ...referenceOptions(occupations.data)]}
+                loading={occupations.isLoading}
+              />
+              <FormInput label="Membership ID" value={membershipId} onChangeText={setMembershipId} autoCapitalize="characters" placeholder="e.g. T100000" />
+            </View>
+          </ListSection>
 
-      <PrimaryButton title="Search" leftIcon="search-outline" onPress={() => runSearch()} disabled={!point} loading={search.isFetching && !search.isFetchingNextPage} style={styles.spaced} />
+          <PrimaryButton title="Search" leftIcon="search-outline" onPress={() => runSearch()} disabled={!point} loading={search.isFetching && !search.isFetchingNextPage} style={styles.spaced} />
+        </>
+      ) : (
+        <ListSection>
+          <ListRow icon="options-outline" title="Change search" subtitle={[occupationName, filters.membershipId ? `Membership ID ${filters.membershipId}` : null, "Near your chosen location"].filter(Boolean).join(" · ")}
+            onPress={() => setEditing(true)} />
+        </ListSection>
+      )}
 
-      {filters === null ? null : search.isLoading ? (
+      {showForm ? null : search.isLoading ? (
         <Loader visible overlay={false} message="Searching…" />
+      ) : search.isError && !search.data ? (
+        <EmptyState icon="cloud-offline-outline" title="The search didn't work" action={{ title: "Try again", icon: "refresh-outline", onPress: () => void search.refetch() }} />
       ) : results.length === 0 ? (
-        <Notice message="No services found nearby. Try another location or fewer filters." />
+        <EmptyState icon="search-outline" title="No services found nearby" text="Try another location or occupation."
+          action={{ title: "Change search", icon: "options-outline", onPress: () => setEditing(true) }} />
       ) : (
         <>
           <ListSection title="Results" footer="Distances are estimated in a straight line, not by road.">
@@ -136,6 +150,14 @@ export default function FindServicesScreen() {
           )}
         </>
       )}
+
+      {canViewPriceCatalogue(user) ? (
+        <View style={styles.guide}>
+          <ListSection>
+            <ListRow icon="pricetag-outline" title="Price guide" subtitle="Check typical prices for common jobs" onPress={() => router.push("/(dashboard)/(find)/price-guide")} />
+          </ListSection>
+        </View>
+      ) : null}
     </Screen>
   );
 }
@@ -144,4 +166,5 @@ const styles = StyleSheet.create({
   form: { padding: Spacing.lg, paddingBottom: 0 },
   spaced: { marginBottom: Spacing.lg },
   end: { textAlign: "center" },
+  guide: { marginTop: Spacing.lg },
 });

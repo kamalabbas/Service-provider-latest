@@ -55,11 +55,11 @@ export default function MemberTypeScreen() {
     <Screen hasHeader title="Choose your member type" subtitle="This decides which features and profile details apply to you.">
       {member ? (
         <Notice
-          message={`Your member type is ${member.userTypeDisplayName} (${member.membershipId}). Only an administrator can change it.`}
+          message={`Your member type is ${member.userTypeDisplayName} (${member.membershipId}). Only our team can change it.`}
           style={styles.notice}
         />
       ) : (
-        <Notice message="You choose this once. Changing it later needs an administrator." style={styles.notice} />
+        <Notice message="You choose this once. To change it later, contact support." style={styles.notice} />
       )}
 
       {types.length === 0 ? (

@@ -40,10 +40,10 @@ export default function MyServiceEditScreen() {
     return <Screen hasHeader><Notice tone="warning" message="You don't have permission to publish services." /></Screen>;
   }
   if (!business.data) {
-    return <Screen hasHeader><Notice tone="warning" message="Add your business first. Listings are published under your active business." /></Screen>;
+    return <Screen hasHeader><Notice tone="warning" message="Add your business first. Services are published under your business." /></Screen>;
   }
   if (serviceId !== null && (!service.data || service.data.archivedAtUtc)) {
-    return <Screen hasHeader><Notice tone="warning" message="Deleted listings can't be edited. Create a new listing instead." /></Screen>;
+    return <Screen hasHeader><Notice tone="warning" message="Deleted services can't be edited. Add a new one instead." /></Screen>;
   }
 
   const allowed = allowedOccupationCodes(userTypeCode, profile.data?.occupations.map((item) => item.occupationCode) ?? []);
@@ -96,7 +96,7 @@ function ServiceForm({ listing, business, allowedOccupations }: ServiceFormProps
     if (save.isPending) return;
     save.mutate(toSaveServiceRequest(values), {
       onSuccess: () => {
-        showToast(listing ? "The listing has been updated." : "Your service is now listed.", "success");
+        showToast(listing ? "The service has been updated." : "Your service is now published.", "success");
         router.back();
       },
       onError: (error) => {
@@ -120,7 +120,7 @@ function ServiceForm({ listing, business, allowedOccupations }: ServiceFormProps
   );
 
   return (
-    <Screen hasHeader title={listing ? "Edit listing" : "Add a service"} subtitle={`Published under ${business.businessName}.`}>
+    <Screen hasHeader title={listing ? "Edit service" : "Add a service"} subtitle={`Published under ${business.businessName}.`}>
       {text("title", "Title", { placeholder: "e.g. Switchboard upgrades" })}
       {text("description", "Description", { multiline: true, numberOfLines: 5, textAlignVertical: "top", style: styles.description })}
       <Controller
@@ -132,12 +132,12 @@ function ServiceForm({ listing, business, allowedOccupations }: ServiceFormProps
         )}
       />
       {allowedOccupations !== null && allowedOccupations.length === 0 ? (
-        <Notice tone="warning" message="Add an occupation to your profile before listing a service." style={styles.notice} />
+        <Notice tone="warning" message="Add an occupation to your profile before adding a service." style={styles.notice} />
       ) : allowedOccupations !== null ? (
         <Notice message="Only occupations on your profile can be listed." style={styles.notice} />
       ) : null}
 
-      <Notice message="The listing has its own location. It starts at your business address; change it if you work elsewhere." style={styles.notice} />
+      <Notice message="Each service has its own location. It starts at your business address; change it if you work elsewhere." style={styles.notice} />
       <PrimaryButton title="Use my business location" variant="ghost" size="md" leftIcon="business-outline" onPress={applyBusinessLocation} style={styles.notice} />
       {text("suburb", "Suburb")}
       <Controller
@@ -149,7 +149,7 @@ function ServiceForm({ listing, business, allowedOccupations }: ServiceFormProps
         )}
       />
       <LocationPicker
-        label="Listing location"
+        label="Service location"
         value={parseCoordinates(latitude, longitude)}
         onChange={(point) => {
           setValue("latitude", String(point.latitude), { shouldValidate: true });

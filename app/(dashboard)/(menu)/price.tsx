@@ -55,7 +55,7 @@ export default function PriceScreen() {
 
       <View style={styles.actions}>
         {allowed.restore ? <PrimaryButton title={`Restore at ${formatAud(row.price)}`} leftIcon="refresh-outline" onPress={() => setConfirmRestore(true)} /> : null}
-        {allowed.withdraw ? <PrimaryButton title="Withdraw price" variant="danger" leftIcon="remove-circle-outline" onPress={() => setConfirmWithdraw(true)} /> : null}
+        {allowed.withdraw ? <PrimaryButton title="Withdraw price" variant="dangerSoft" leftIcon="remove-circle-outline" onPress={() => setConfirmWithdraw(true)} /> : null}
       </View>
 
       <ConfirmModal
