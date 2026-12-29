@@ -146,7 +146,7 @@ export function useStorePurchaseRecovery(trigger?: unknown) {
   const accountId = user?.id ?? null;
   const allowed = canManagePayments(user);
   const recover = useCallback(async (owned = false): Promise<StoreRecovery> => {
-    if (!accountId || !allowed) return { confirmed: 0, open: null };
+    if (!accountId || !allowed) return { confirmed: 0, open: null, unmatched: 0 };
     const result = await recoverStorePurchases(accountId, owned);
     if (result.confirmed) void queryClient.invalidateQueries({ queryKey: paymentKeys.all(accountId) });
     return result;

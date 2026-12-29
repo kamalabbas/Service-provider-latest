@@ -24,7 +24,7 @@ const opened = [];
 const returns = [];
 let nextSession = { type: 'dismiss' };
 // A pretend Google Play: what buying does, and what the store account owns.
-const store = { buy: null, owned: [], sheets: [] };
+const store = { buy: null, buyIos: null, owned: [], sheets: [], finished: [], restored: 0 };
 const listeners = {};
 const listen = name => callback => { listeners[name] = callback; return { remove() { delete listeners[name]; } }; };
 const stubs = {
@@ -32,16 +32,19 @@ const stubs = {
   'expo-constants': { default: {}, __esModule: true },
   'react-native': { Platform: { OS: 'android' }, Linking: {} },
   'expo-iap': {
-    ErrorCode: { UserCancelled: 'user-cancelled', AlreadyOwned: 'already-owned' },
+    ErrorCode: { UserCancelled: 'user-cancelled', AlreadyOwned: 'already-owned', DeferredPayment: 'deferred-payment', Pending: 'pending' },
     initConnection: async () => true,
     getUserFriendlyErrorMessage: error => error.message,
     fetchProducts: async ({ skus }) => skus.map(id => ({ id, type: 'subs', platform: 'android', displayPrice: 'A$50.00', subscriptionOffers: [
       { id: 'annual', basePlanIdAndroid: 'annual', offerTokenAndroid: 'offer', displayPrice: 'A$50.00', pricingPhasesAndroid: { pricingPhaseList: [{ billingPeriod: 'P1Y' }] } }] })),
     getAvailablePurchases: async () => store.owned,
-    getPendingTransactionsIOS: async () => [],
+    getPendingTransactionsIOS: async () => store.owned,
+    finishTransaction: async ({ purchase }) => { store.finished.push(purchase.id); },
+    restorePurchases: async () => { store.restored += 1; },
     purchaseUpdatedListener: listen('updated'),
     purchaseErrorListener: listen('error'),
     requestPurchase: async ({ request }) => {
+      if (stubs['react-native'].Platform.OS === 'ios') return store.buyIos(request.apple, purchase => listeners.updated?.(purchase));
       store.sheets.push(request.google.obfuscatedAccountId);
       const result = store.buy(request.google);
       if (result.code) listeners.error(result); else listeners.updated(result);
@@ -66,7 +69,7 @@ function load(file) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   }).outputText;
   vm.runInNewContext(code, {
-    module: sandbox, exports: sandbox.exports, encodeURIComponent, URL, Intl, Promise, Date, process: { env: {} },
+    module: sandbox, exports: sandbox.exports, encodeURIComponent, URL, Intl, Promise, Date, setTimeout: callback => setImmediate(callback), process: { env: {} },
     require: id => {
       if (id === './api') return api;
       if (id in stubs) return stubs[id];
@@ -87,7 +90,7 @@ const access = load('utility/access.ts');
 const plain = value => JSON.parse(JSON.stringify(value));
 
 const ID = '0f8c3c2a-1b2c-4d3e-8f4a-5b6c7d8e9f00';
-test.beforeEach(() => { calls.length = 0; secure.clear(); opened.length = 0; answer = null; store.owned = []; store.sheets = []; });
+test.beforeEach(() => { calls.length = 0; secure.clear(); opened.length = 0; answer = null; store.owned = []; store.sheets = []; store.finished = []; store.restored = 0; stubs['react-native'].Platform.OS = 'android'; });
 
 test('member routes: account, plans, cards, operations and history', async () => {
   await service.getPaymentAccount();
@@ -382,7 +385,7 @@ test('recovery re-sends a paid purchase with its own context and never another a
   answer = openCheckout();
   store.buy = google => { const purchase = paid(google); store.owned = [purchase]; return purchase; };
   const { context } = await purchases.buyStoreSubscription('1', product, false);
-  assert.deepEqual(plain(await purchases.recoverStorePurchases('2')), { confirmed: 0, open: null });
+  assert.deepEqual(plain(await purchases.recoverStorePurchases('2')), { confirmed: 0, open: null, unmatched: 1 });
 
   answer = (url, body) => ({ id: body.contextId, status: 'processing' });
   calls.length = 0;
@@ -397,6 +400,50 @@ test('recovery re-sends a paid purchase with its own context and never another a
   answer = openCheckout();
   assert.equal((await purchases.recoverStorePurchases('1')).confirmed, 0, 'Acknowledged: nothing left to send');
   assert.equal((await purchases.recoverStorePurchases('1', true)).confirmed, 1, 'Already owned: checks every owned plan');
+});
+
+// The App Store: tokens come back in upper case and unfinished transactions are replayed.
+const applePaid = (apple, overrides = {}) => ({ id: 'tx-1', transactionId: 'tx-1', productId: apple.sku, purchaseState: 'purchased', purchaseToken: 'jws',
+  appAccountToken: apple.appAccountToken.toUpperCase(), transactionReasonIOS: 'PURCHASE', ...overrides });
+
+test('iPhone: buys, sends the signed transaction, and finishes it only once confirmed', async () => {
+  stubs['react-native'].Platform.OS = 'ios';
+  answer = openCheckout();
+  store.buyIos = (apple, emit) => {
+    emit(applePaid(apple, { id: 'old', appAccountToken: 'ANOTHER-ATTEMPT' }));
+    const purchase = applePaid(apple);
+    store.owned = [purchase];
+    emit(purchase);
+    return purchase;
+  };
+  const { purchase, context } = await purchases.buyStoreSubscription('1', product, false);
+  assert.equal(purchase.id, 'tx-1', 'A replayed older transaction is not this purchase');
+  assert.equal(calls[0].body.platform, 'ios');
+  answer = (url, body) => ({ id: body.contextId, status: 'processing' });
+  await purchases.recoverStorePurchases('1');
+  assert.deepEqual(plain(calls.at(-1).body), { contextId: context.contextId, platform: 'ios', productId: 'provider_year', transactionId: 'tx-1', purchaseToken: 'jws' });
+  assert.deepEqual(store.finished, [], 'Not confirmed yet');
+  answer = openCheckout();
+  assert.equal((await purchases.recoverStorePurchases('1')).confirmed, 1);
+  assert.deepEqual(store.finished, ['tx-1']);
+});
+
+test('iPhone: Ask to Buy, an already owned plan, renewals and restore', async () => {
+  stubs['react-native'].Platform.OS = 'ios';
+  answer = openCheckout();
+  store.buyIos = () => null;
+  await assert.rejects(purchases.buyStoreSubscription('1', product, false), error => error.awaitingApproval);
+  await assert.rejects(purchases.buyStoreSubscription('1', product, false), error => error.inProgress, 'Not bought twice while waiting');
+  secure.clear();
+  store.buyIos = apple => applePaid(apple, { appAccountToken: 'ANOTHER-ATTEMPT' });
+  await assert.rejects(purchases.buyStoreSubscription('1', product, false), error => error.alreadyOwned);
+
+  calls.length = 0; secure.clear();
+  store.owned = [applePaid({ sku: 'provider_year', appAccountToken: 'x' }, { id: 'renewal', transactionReasonIOS: 'RENEWAL' }), applePaid({ sku: 'provider_year', appAccountToken: 'y' }, { id: 'other' })];
+  assert.deepEqual(plain(await purchases.restoreStorePurchases('1')), { confirmed: 0, open: null, unmatched: 2 });
+  assert.equal(store.restored, 1);
+  assert.equal(calls.length, 0, 'Nothing is sent for another account');
+  assert.deepEqual(store.finished, ['renewal'], 'Renewals are finished; an unknown purchase stays');
 });
 
 test('store price and renewal period', async () => {

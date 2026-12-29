@@ -1,5 +1,6 @@
 import { ConsentCheck } from "@/components/payments/ConsentCheck";
 import { PaymentStatusPanel } from "@/components/payments/PaymentStatusPanel";
+import { PlanLegalLinks } from "@/components/payments/PlanLegalLinks";
 import { ThemedText } from "@/components/ThemedText";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { ListRow, ListSection } from "@/components/ui/ListSection";
@@ -17,12 +18,14 @@ import { useThemeColor } from "@/hooks/useThemeColor";
 import type { PaymentOperation, PaymentPlan, PlanCode, SavedCard } from "@/interfaces/payment.interface";
 import { listPendingOperations, markStoreContext, type PendingOperation } from "@/services/paymentFlow";
 import { cancelSubscriptionRenewal, setupSavedCard, startSubscriptionCheckout } from "@/services/paymentService";
-import { buyStoreSubscription, finishStorePurchase, openStoreSubscriptions, sendStorePurchase, STORE_PURCHASE_KIND, StorePurchaseError } from "@/services/storePurchases";
+import {
+  buyStoreSubscription, finishStorePurchase, openStoreSubscriptions, restoreStorePurchases, sendStorePurchase, STORE_PURCHASE_KIND, StorePurchaseError, type StoreRecovery,
+} from "@/services/storePurchases";
 import { useAuthStore } from "@/stores/authStore";
 import { useToastStore } from "@/stores/toastStore";
 import { canDeletePayments, canManagePayments, canViewPayments } from "@/utility/access";
 import {
-  CHANNEL_NAMES, formatMinor, isCheckingRenewal, planAction, planPrice, planProductId, planSaleChannel, plansForMember, renewalReminder, storePlansMissing,
+  activeSubscription, CHANNEL_NAMES, formatMinor, isCheckingRenewal, planAction, planPrice, planProductId, planSaleChannel, plansForMember, renewalReminder, storePlansMissing,
   STORE_RETRY_MESSAGE, storePurchaseErrorMessage, SUBSCRIPTION_STATUS_LABELS, subscriptionSummary, type PlanAction,
 } from "@/utility/paymentRules";
 import { UUID_PATTERN } from "@/utility/uuid";
@@ -80,6 +83,7 @@ export default function BillingScreen() {
   const [pending, setPending] = useState<PendingOperation[]>([]);
   const [storeBuying, setStoreBuying] = useState(false);
   const [storeNote, setStoreNote] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [stoppingRenewal, setStoppingRenewal] = useState(false);
   const storePurchase = useRef<Purchase | null>(null);
   /** Set at once on the first tap, before the button has re-rendered as disabled. */
@@ -138,14 +142,14 @@ export default function BillingScreen() {
   }, [params.operationId, resume]);
 
   /** Re-sends a paid but unconfirmed store purchase and follows it here. True when there was one. */
-  const resumeStorePurchase = async (owned = false) => {
-    const { confirmed, open } = await recoverStore(owned);
+  const followRecovery = ({ confirmed, open }: StoreRecovery) => {
     if (open) {
       storePurchase.current = open.purchase;
       storeFlow.resume(open.contextId);
     }
     return confirmed > 0 || !!open;
   };
+  const resumeStorePurchase = async (owned = false) => followRecovery(await recoverStore(owned));
 
   // Also after the store's own screens (manage, cancel) return to the app.
   useRefreshOnReturn(() => {
@@ -170,7 +174,7 @@ export default function BillingScreen() {
   const data = account.data;
   // $1 Price list for members, $50 Provider for tradespeople (Provider includes the guide).
   const planList = plansForMember(allPlans, userTypeCode, data?.subscription);
-  const busy = storeBuying || flows.some((flow) => flow.submitting || flow.polling);
+  const busy = storeBuying || restoring || flows.some((flow) => flow.submitting || flow.polling);
   const chosenPrice = choice ? planPrice(choice.plan, channel) : null;
   const reminder = renewalReminder(data);
   /** The store's own localised price when known; the backend's amount only for Stripe. */
@@ -207,6 +211,8 @@ export default function BillingScreen() {
             : store.message);
         }
         void refresh();
+      } else if (store?.awaitingApproval) {
+        setStoreNote(`Your purchase is waiting for approval in ${storeName}. Don't buy again: your plan starts once it's approved and paid.`);
       } else if (!store?.cancelled) {
         const message = error instanceof Error ? error.message : "The store couldn't complete the purchase.";
         setStoreNote(store?.code ? `${message} (${store.code})` : message);
@@ -216,6 +222,30 @@ export default function BillingScreen() {
       setStoreBuying(false);
     }
   };
+
+  // Required by Apple. A plan belongs to the AUETE account that bought it, so signing in to that
+  // account is usually enough; this also sends a payment that never reached our server.
+  const restore = async () => {
+    if (!user?.id || buying.current) return;
+    buying.current = true;
+    setRestoring(true);
+    setStoreNote(null);
+    try {
+      const result = await restoreStorePurchases(user.id);
+      const [latest] = await refresh();
+      if (followRecovery(result)) {
+        if (!result.open) showToast("Your plan is restored.", "success");
+      } else if (activeSubscription(latest.data?.subscription)) showToast("Your plan is already active on this account.", "success");
+      else if (result.unmatched) setStoreNote(`Your ${storeName} account has a plan, but not for this AUETE account. Sign in to the AUETE account that bought it, or contact support.`);
+      else setStoreNote(`We found no plan to restore in your ${storeName} account.`);
+    } catch (error) {
+      if (!(error instanceof StorePurchaseError && error.cancelled)) setStoreNote(`We couldn't restore your purchases from ${storeName}. Please try again.`);
+    } finally {
+      buying.current = false;
+      setRestoring(false);
+    }
+  };
+
   const savedCards = cards.data ?? [];
   const blocked = visibility.known && visibility.step && visibility.step !== "plan" ? NOT_VISIBLE_YET[visibility.step] : null;
 
@@ -337,6 +367,11 @@ export default function BillingScreen() {
           </View>
         );
       })}
+
+      {inStore && canManagePayments(user) ? (
+        <PrimaryButton title={restoring ? "Restoring..." : "Restore purchases"} variant="ghost" leftIcon="refresh-outline" onPress={() => void restore()} loading={restoring} disabled={busy} />
+      ) : null}
+      <PlanLegalLinks />
 
       <ListSection title="Saved cards" footer="Cards are stored by Stripe. We only see the brand, last 4 digits and expiry.">
         {savedCards.map((card) => (
